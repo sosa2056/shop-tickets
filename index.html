@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="North Shore">
+<meta name="theme-color" content="#0f1720">
+<title>North Shore Vacuum Tickets</title>
+<style>
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{font-family:-apple-system,system-ui,sans-serif;background:#0f1720;color:#eef2f7;margin:0;padding:16px 16px 40px;max-width:640px;margin:auto}
+  header{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:12px}
+  h1{font-size:24px;margin:0}
+  .date{color:#8fa3b8;font-size:14px}
+  nav{display:flex;gap:8px;margin-bottom:14px}
+  nav button{flex:1;margin:0;background:#1b2836;color:#8fa3b8;padding:14px;font-size:17px}
+  nav button.on{background:#2d6cdf;color:#fff}
+  label{display:block;font-size:13px;color:#8fa3b8;margin:14px 0 6px;text-transform:uppercase;letter-spacing:.5px}
+  input,select,textarea{width:100%;font-size:20px;padding:16px;border-radius:14px;border:1px solid #2a3a4c;background:#16212d;color:#eef2f7}
+  textarea{font-size:18px}
+  button{width:100%;font-size:19px;font-weight:700;padding:18px;border-radius:14px;border:0;background:#2d6cdf;color:#fff;margin-top:16px}
+  button:active{opacity:.8}
+  button.alt{background:#243446}
+  .fees{background:#16212d;border-radius:14px;padding:14px;margin-top:6px}
+  .fee{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:18px}
+  .fee input{width:110px;text-align:right;padding:8px 10px;font-size:18px}
+  .fee.tot{border-top:1px solid #2a3a4c;margin-top:6px;padding-top:12px;font-weight:700;font-size:22px}
+  #loy{display:none;margin-top:10px;padding:12px;border-radius:14px;background:#1c2b3a;font-size:16px}
+  #loy .st{font-size:26px;letter-spacing:3px;color:#ffc94d}
+  #loy button{background:#1f8a3a;padding:12px;font-size:16px;margin-top:8px}
+  #msg{display:none;margin-top:12px;padding:14px;border-radius:14px;background:#14532d;font-size:17px;font-weight:600}
+  .card{background:#16212d;border-radius:14px;padding:14px;margin-top:10px}
+  .top{display:flex;justify-content:space-between;font-weight:700;font-size:18px}
+  .small{color:#8fa3b8;font-size:15px;margin-top:4px}
+  .card a{color:#6cc4ff;text-decoration:none;font-weight:600}
+  .badge{padding:3px 10px;border-radius:10px;font-size:13px;font-weight:600;background:#444}
+  .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}
+  .btns{display:flex;gap:6px}
+  .btns button{margin-top:10px;padding:10px;font-size:14px}
+  .view{display:none}.view.on{display:block}
+  details{margin-top:22px}
+  summary{color:#8fa3b8;padding:8px 0}
+  .row{display:flex;gap:10px}.row>div{flex:1}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>North Shore Vacuum</h1>
+    <div class="date">Repair tickets</div>
+  </div>
+  <div class="date" id="today"></div>
+</header>
+
+<nav>
+  <button id="tabNew" class="on">New ticket</button>
+  <button id="tabList">Tickets</button>
+</nav>
+
+<!-- NEW TICKET -->
+<div class="view on" id="viewNew">
+  <label>Ticket type</label>
+  <select id="type"></select>
+
+  <label>Customer name</label>
+  <input id="name" placeholder="Name" autocomplete="off" autocapitalize="words">
+
+  <label>Phone number</label>
+  <input id="phone" type="tel" inputmode="tel" placeholder="Phone number" autocomplete="off">
+  <div id="loy"></div>
+
+  <label>Brand &amp; model</label>
+  <input id="item" placeholder="Ex: Kirby G6, Shark Navigator" autocomplete="off" autocapitalize="words">
+
+  <label>Problem</label>
+  <textarea id="notes" rows="3" placeholder="What's wrong with it?"></textarea>
+
+  <label>Rate</label>
+  <div class="fees">
+    <div class="fee"><span>Estimate fee</span><input id="est" type="number" inputmode="decimal" step="0.01"></div>
+    <div class="fee"><span>Repair fee</span><input id="rep" type="number" inputmode="decimal" step="0.01"></div>
+    <div class="fee"><span>Parts / extra</span><input id="extra" type="number" inputmode="decimal" step="0.01" value="0"></div>
+    <div class="fee tot"><span>Total</span><span id="total"></span></div>
+  </div>
+
+  <button id="save">Save ticket</button>
+  <div id="msg"></div>
+</div>
+
+<!-- TICKET LIST -->
+<div class="view" id="viewList">
+  <input id="search" placeholder="Search name, phone, brand...">
+  <div id="list"></div>
+  <button class="alt" id="csv">Download backup</button>
+
+  <details>
+    <summary>Default prices</summary>
+    <div class="card">
+      <div class="row">
+        <div><label>Estimate fee</label><input id="setEst" type="number" inputmode="decimal" step="0.01"></div>
+        <div><label>Repair fee</label><input id="setRep" type="number" inputmode="decimal" step="0.01"></div>
+      </div>
+      <button id="saveSet">Save defaults</button>
+      <div class="small" id="setMsg"></div>
+    </div>
+  </details>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+// Storage that never throws (private mode, full storage, etc.)
+const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
+const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+
+const TYPES = ["Vacuum repair"]; // add Rental, Sale, etc. here later
+const FIRST_VISIT_STARS = 2, STARS_PER_VISIT = 1, STARS_FOR_FREE = 5;
+
+let settings = load("st_settings", { est: 17.50, rep: 18.94 });
+let tickets = load("st_tickets", []);
+let nextNum = load("st_next", 1);
+let customers = load("st_customers", {});
+
+TYPES.forEach(t => { const o = document.createElement("option"); o.textContent = t; $("type").appendChild(o); });
+
+const money = n => "$" + (Number(n) || 0).toFixed(2);
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const phoneKey = p => { const d = String(p || "").replace(/\D/g, ""); return d.length >= 7 ? d.slice(-10) : ""; };
+const starRow = n => "★".repeat(Math.min(n, STARS_FOR_FREE)) + "☆".repeat(Math.max(0, STARS_FOR_FREE - n));
+
+// ---- tabs
+function showTab(which) {
+  $("viewNew").classList.toggle("on", which === "new");
+  $("viewList").classList.toggle("on", which === "list");
+  $("tabNew").classList.toggle("on", which === "new");
+  $("tabList").classList.toggle("on", which === "list");
+  if (which === "list") render();
+}
+$("tabNew").onclick = () => showTab("new");
+$("tabList").onclick = () => showTab("list");
+
+// ---- form
+function calc() {
+  $("total").textContent = money((+$("est").value || 0) + (+$("rep").value || 0) + (+$("extra").value || 0));
+}
+["est", "rep", "extra"].forEach(i => $(i).addEventListener("input", calc));
+
+function resetForm() {
+  $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+  $("est").value = settings.est;
+  $("rep").value = settings.rep;
+  $("extra").value = 0;
+  ["name", "phone", "item", "notes"].forEach(i => $(i).value = "");
+  calc(); updateLoy();
+}
+
+// ---- loyalty banner
+function updateLoy() {
+  const box = $("loy"), k = phoneKey($("phone").value);
+  if (!k) { box.style.display = "none"; return; }
+  box.style.display = "block";
+  const c = customers[k];
+  if (!c) { box.innerHTML = "New customer: this visit earns <b>" + FIRST_VISIT_STARS + " stars</b>."; return; }
+  const left = STARS_FOR_FREE - c.stars;
+  box.innerHTML = '<div class="st">' + starRow(c.stars) + "</div>" +
+    (left > 0 ? c.stars + " of " + STARS_FOR_FREE + " stars · " + left + " more visit" + (left === 1 ? "" : "s") + " to a free cleaning"
+              : "<b>FREE CLEANING EARNED</b>");
+  if (left <= 0) {
+    const b = document.createElement("button");
+    b.textContent = "Use free cleaning (takes off 5 stars)";
+    b.onclick = () => { c.stars -= STARS_FOR_FREE; store("st_customers", customers); updateLoy(); };
+    box.appendChild(b);
+  }
+}
+$("phone").addEventListener("input", updateLoy);
+
+// ---- save
+function say(text) {
+  const m = $("msg"); m.textContent = text; m.style.display = "block";
+  clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 5000);
+}
+
+$("save").onclick = () => {
+  const name = $("name").value.trim(), phone = $("phone").value.trim();
+  if (!name && !phone) { $("name").focus(); say("Type a name or phone number first."); $("msg").style.background = "#7a3b00"; return; }
+  $("msg").style.background = "#14532d";
+
+  tickets.unshift({
+    num: nextNum++, date: new Date().toISOString(), type: $("type").value,
+    name: name, phone: phone, item: $("item").value.trim(), notes: $("notes").value.trim(),
+    est: +$("est").value || 0, rep: +$("rep").value || 0, extra: +$("extra").value || 0, status: "Open"
+  });
+  store("st_tickets", tickets); store("st_next", nextNum);
+
+  let text = "Saved ✓";
+  const k = phoneKey(phone);
+  if (k) {
+    let c = customers[k];
+    const isNew = !c;
+    if (isNew) c = customers[k] = { name: name, phone: phone, stars: 0, visits: 0 };
+    const earned = isNew ? FIRST_VISIT_STARS : STARS_PER_VISIT;
+    c.stars += earned; c.visits++;
+    if (name) c.name = name;
+    store("st_customers", customers);
+    text += "  " + earned + " star" + (earned === 1 ? "" : "s") + " earned (" + c.stars + " total)";
+    if (c.stars >= STARS_FOR_FREE) text += " · FREE CLEANING EARNED";
+  }
+  resetForm();
+  say(text);
+};
+
+// ---- ticket list
+function render() {
+  const q = $("search").value.toLowerCase();
+  const shown = tickets.filter(t => !q || [t.name, t.phone, t.item, t.notes, t.type].join(" ").toLowerCase().includes(q));
+  $("list").innerHTML = shown.map(t => {
+    const total = t.est + t.rep + t.extra;
+    return '<div class="card">' +
+      '<div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + '</span><span class="badge ' + t.status + '">' + t.status + "</span></div>" +
+      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(total) + "</div>" +
+      '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
+      (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
+      '<div class="btns">' +
+        '<button class="alt" onclick="setStatus(' + t.num + ",'Called')\">Called</button>" +
+        '<button class="alt" onclick="setStatus(' + t.num + ",'Done')\">Done</button>" +
+        '<button class="alt" onclick="setStatus(' + t.num + ",'Open')\">Reopen</button>" +
+        '<button class="alt" onclick="del(' + t.num + ')">Delete</button>' +
+      "</div></div>";
+  }).join("") || '<div class="small" style="margin-top:14px">No tickets yet.</div>';
+}
+function setStatus(n, s) { const t = tickets.find(x => x.num === n); if (t) { t.status = s; store("st_tickets", tickets); render(); } }
+function del(n) { if (confirm("Delete ticket #" + n + "?")) { tickets = tickets.filter(t => t.num !== n); store("st_tickets", tickets); render(); } }
+$("search").addEventListener("input", render);
+
+// ---- backup
+$("csv").onclick = () => {
+  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "est", "rep", "extra", "status"];
+  const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => '"' + String(t[c] == null ? "" : t[c]).replace(/"/g, '""') + '"').join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
+  a.download = "shop-tickets-" + new Date().toISOString().slice(0, 10) + ".csv";
+  a.click();
+};
+
+// ---- defaults
+$("setEst").value = settings.est; $("setRep").value = settings.rep;
+$("saveSet").onclick = () => {
+  settings = { est: +$("setEst").value || 0, rep: +$("setRep").value || 0 };
+  store("st_settings", settings); resetForm();
+  $("setMsg").textContent = "Saved.";
+};
+
+resetForm(); render();
+</script>
+</body>
+</html>
