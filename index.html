@@ -61,6 +61,27 @@
   .btns button{flex:1;margin-top:10px;padding:10px;font-size:14px}
   .btns a.smallText{flex:1;display:flex;align-items:center;justify-content:center;margin-top:10px;padding:10px;font-size:14px;font-weight:700;border-radius:14px;background:#1f8a3a;color:#fff;text-decoration:none}
   .view{display:none}.view.on{display:block}
+  .swipeWrap{position:relative;overflow:hidden;border-radius:14px;margin-top:6px}
+  .swipeWrap{touch-action:pan-y;user-select:none;-webkit-user-select:none}
+  .swipeWrap .fees{margin-top:0;position:relative;touch-action:pan-y;transition:transform .2s}
+  .waivedBg{position:absolute;inset:0;background:#1f8a3a;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:24px;font-weight:700}
+  .waivedBg small{font-size:14px;font-weight:500;margin-top:6px}
+  .swipeWrap.waived .fees{transform:translateX(-105%)}
+  .hint{color:#8fa3b8;font-size:13px;text-align:right;margin-top:6px}
+  .card{cursor:pointer}
+  #sheet{display:none;position:fixed;inset:0;background:#0f1720;z-index:50;overflow-y:auto;padding:calc(16px + env(safe-area-inset-top)) 16px 40px}
+  #sheet .paper{max-width:600px;margin:auto;background:#fff;color:#111;border-radius:14px;padding:20px}
+  #sheet h2{margin:0;font-size:22px}
+  #sheet .muted{color:#666;font-size:14px}
+  #sheet .line{border-top:1px solid #ddd;padding:12px 0}
+  #sheet .line span{display:block;color:#666;font-size:12px;text-transform:uppercase}
+  #sheet .line b{font-size:19px;font-weight:600}
+  #sheet a{color:#1d5fd0}
+  #sheet .money{display:flex;justify-content:space-between}
+  #sheet .money div:last-child{text-align:right}
+  #sheet .money b{font-size:28px;font-weight:700}
+  #sheet .stamp{text-align:center;font-weight:700;font-size:20px;padding:10px;border-radius:10px;border:2px solid}
+  #sheet .acts{max-width:600px;margin:auto}
   details{margin-top:22px}
   summary{color:#8fa3b8;padding:8px 0}
   .row{display:flex;gap:10px}.row>div{flex:1}
@@ -108,11 +129,15 @@
   </div>
 
   <label id="costLabel">Estimate cost</label>
+  <div class="swipeWrap" id="swipe">
+    <div class="waivedBg">Fee waived · $0.00<small>Swipe right to put it back</small></div>
   <div class="fees">
     <div class="fee"><span id="feeLabel">Estimate fee</span><input id="fee" type="number" inputmode="decimal" step="0.01"></div>
     <div class="fee"><span id="taxLabel">Tax</span><span id="tax"></span></div>
     <div class="fee tot"><span>Total</span><span id="total"></span></div>
   </div>
+  </div>
+  <div class="hint" id="swipeHint">‹ Swipe left to waive fee</div>
 
   <button id="save">Save ticket</button>
   <div id="msg"></div>
@@ -137,6 +162,8 @@
     </div>
   </details>
 </div>
+
+<div id="sheet"></div>
 
 <script>
 const $ = id => document.getElementById(id);
@@ -217,6 +244,8 @@ function drawTypes() {
   });
 }
 function applyType() {
+  setWaived(false);
+  $("swipeHint").style.display = curType.useEst ? "block" : "none";
   $("costLabel").textContent = curType.cost;
   $("feeLabel").textContent = curType.fee;
   $("fee").value = curType.useEst ? settings.est.toFixed(2) : "";
@@ -326,9 +355,32 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", () =
   if (el && ["name", "phone", "item", "notes", "fee"].includes(el.id)) lineUp(el); // keyboard just opened
 });
 
+// ---- swipe the cost box to waive the fee (vacuum repair only)
+let waived = false;
+function setWaived(on) { waived = on; $("swipe").classList.toggle("waived", on); $("swipeHint").style.visibility = on ? "hidden" : "visible"; }
+(() => {
+  const wrap = $("swipe"), card = wrap.querySelector(".fees");
+  let x0 = null, y0 = 0, dx = 0;
+  wrap.addEventListener("pointerdown", e => { if (!curType.useEst || e.target.tagName === "INPUT") return; x0 = e.clientX; y0 = e.clientY; dx = 0; wrap.setPointerCapture(e.pointerId); });
+  wrap.addEventListener("pointermove", e => {
+    if (x0 === null) return;
+    dx = e.clientX - x0;
+    if (Math.abs(dx) < Math.abs(e.clientY - y0)) return;
+    if (!waived && dx < 0) card.style.transform = "translateX(" + dx + "px)";
+  });
+  const end = () => {
+    if (x0 === null) return;
+    x0 = null; card.style.transform = "";
+    if (dx < -90) setWaived(true); else if (dx > 90) setWaived(false);
+    dx = 0; calc();
+  };
+  wrap.addEventListener("pointerup", end);
+  wrap.addEventListener("pointercancel", () => { x0 = null; card.style.transform = ""; });
+})();
+
 // ---- money
 function calc() {
-  const fee = r2($("fee").value), tax = r2(fee * settings.tax / 100);
+  const fee = waived ? 0 : r2($("fee").value), tax = r2(fee * settings.tax / 100);
   $("taxLabel").textContent = "Tax (" + settings.tax + "%)";
   $("tax").textContent = money(tax);
   $("total").textContent = money(fee + tax);
@@ -378,7 +430,7 @@ $("save").onclick = () => {
   const t = {
     num: nextNum++, date: new Date().toISOString(), type: curType.name,
     name: name, phone: phone, item: $("item").value.trim(), notes: stateParts().join(", "),
-    fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, status: "Open"
+    fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, waived: waived, paid: false, status: "Open"
   };
   tickets.unshift(t);
   store("st_tickets", tickets); store("st_next", nextNum);
@@ -399,6 +451,7 @@ $("save").onclick = () => {
   resetForm();
   say(text);
   showTextBtn(t);
+  if (phoneKey(t.phone)) location.href = smsLink(t); // opens Messages; you tap send
 };
 
 // ---- text the customer (opens Messages with the text already written)
@@ -409,7 +462,7 @@ function smsBody(t) {
   let s = "Hi" + (first ? " " + first : "") + ", thanks for choosing NorthShore Vacuum! " +
     "Your " + (t.type || "repair").toLowerCase() + " ticket is #" + t.num + (t.item ? " (" + t.item + ")" : "") + ". ";
   if (fee) s += (t.feeLabel || "Estimate fee") + ": " + money(fee) + " + tax = " + money(ticketTotal(t)) + ". ";
-  if ((t.type || "Vacuum repair") === "Vacuum repair") s += "We'll call you once we've taken a look.";
+  if ((t.type || "Vacuum repair") === "Vacuum repair") s += "We'll call you in 1 to 2 business days.";
   if (c) {
     s += c.stars >= STARS_FOR_FREE
       ? " You've earned a FREE cleaning!"
@@ -440,9 +493,9 @@ function render() {
   const q = $("search").value.toLowerCase();
   const shown = tickets.filter(t => !q || [t.num, t.name, t.phone, t.item, t.notes, t.type].join(" ").toLowerCase().includes(q));
   $("list").innerHTML = shown.map(t =>
-    '<div class="card">' +
+    '<div class="card" data-num="' + t.num + '">' +
       '<div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + '</span><span class="badge ' + t.status + '">' + t.status + "</span></div>" +
-      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + "</div>" +
+      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + " · " + payText(t) + "</div>" +
       '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
       (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
       '<div class="btns">' +
@@ -458,9 +511,39 @@ function setStatus(n, s) { const t = tickets.find(x => x.num === n); if (t) { t.
 function del(n) { if (confirm("Delete ticket #" + n + "?")) { tickets = tickets.filter(t => t.num !== n); store("st_tickets", tickets); render(); } }
 $("search").addEventListener("input", render);
 
+// ---- full-screen invoice
+const payText = t => t.waived ? "Waived" : t.paid ? "Paid" : "Not paid";
+$("list").addEventListener("click", e => {
+  if (e.target.closest("button, a")) return;
+  const c = e.target.closest(".card");
+  if (c) openSheet(+c.dataset.num);
+});
+function openSheet(n) {
+  const t = tickets.find(x => x.num === n); if (!t) return;
+  const fee = t.fee != null ? t.fee : t.est;
+  const line = (k, v) => '<div class="line"><span>' + k + "</span><b>" + (v || "—") + "</b></div>";
+  const color = t.waived ? "#555" : t.paid ? "#1f8a3a" : "#b45309";
+  $("sheet").innerHTML =
+    '<div class="paper"><h2>NorthShore Vacuum</h2>' +
+    '<div class="muted">Ticket #' + t.num + " · " + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div><br>" +
+    line("Name", esc(t.name)) +
+    line("Phone", t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "") +
+    line("Brand & model", esc(t.item)) +
+    line("Customer states", esc(t.notes)) +
+    '<div class="line money"><div><span>' + esc(t.feeLabel || "Estimate fee") + "</span><b>" + money(fee) + "</b></div>" +
+    "<div><span>Total with tax</span><b>" + money(ticketTotal(t)) + "</b></div></div>" +
+    '<div class="stamp" style="color:' + color + '">' + payText(t).toUpperCase() + "</div></div>" +
+    '<div class="acts">' +
+    (t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark as not paid" : "Mark as paid") + "</button>") +
+    '<button class="alt" id="closeSheet">Close</button></div>';
+  $("sheet").style.display = "block";
+  $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
+  if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; store("st_tickets", tickets); openSheet(n); };
+}
+
 // ---- backup
 $("csv").onclick = () => {
-  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "status"];
+  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "status"];
   const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => {
     const v = c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
     return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
