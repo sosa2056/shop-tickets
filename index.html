@@ -157,7 +157,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.18.0</div>
+    <div class="ver">v1.19.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -248,9 +248,20 @@
     <div id="delList"></div>
   </details>
   <details>
+    <summary>Ticket numbers</summary>
+    <div class="card">
+      <div class="row">
+        <div><label>Next ticket #</label><input id="setNext" type="number" inputmode="numeric"></div>
+        <div><label>Stop after #</label><input id="setLast" type="number" inputmode="numeric"></div>
+      </div>
+      <button id="saveNums">Save numbers</button>
+      <div class="small" id="numMsg"></div>
+    </div>
+  </details>
+  <details>
     <summary>Reset app</summary>
     <div class="card">
-      <div class="small">Erases every ticket, invoice, customer and star on this device, and starts again at #1001. Your default prices stay. This can't be undone.</div>
+      <div class="small">Erases every ticket, invoice, customer and star on this device, and starts again at #534, up to #550. Your default prices stay. This can't be undone.</div>
       <label>Type RESET to confirm</label><input id="resetWord" autocomplete="off" autocorrect="off" autocapitalize="characters">
       <button id="resetApp" style="background:#8b1e1e;color:#fff">Erase everything</button>
       <div class="small" id="resetMsg"></div>
@@ -308,7 +319,15 @@ const BRANDS = {
 
 let settings = Object.assign({ est: 17.50, tax: 8.25 }, load("st_settings", {}));
 let tickets = load("st_tickets", []);
-let nextNum = Math.max(load("st_next", 1001), 1001);
+// ticket numbers run from FIRST_NUM to LAST_NUM, then stop until new numbers are typed in
+const FIRST_NUM = 534, LAST_NUM = 550;
+let nextNum = load("st_next", FIRST_NUM), lastNum = load("st_last", 0);
+if (!lastNum) { // first open with this numbering: leave the old 1001 numbers behind
+  nextNum = FIRST_NUM; lastNum = LAST_NUM;
+  store("st_next", nextNum); store("st_last", lastNum);
+}
+const outOfNums = () => nextNum > lastNum;
+const OUT_MSG = "No ticket numbers left. Go to Tickets, then Ticket numbers, to add more.";
 let customers = load("st_customers", {});
 let curType = TYPES[0];
 
@@ -338,7 +357,7 @@ function drawTypes() {
   TYPES.forEach(t => {
     const b = document.createElement("button");
     b.textContent = t.name; b.className = t === curType && !$("form").hidden ? "on" : "";
-    b.onclick = () => { curType = t; applyType(); showForm(true); };
+    b.onclick = () => { if (outOfNums()) { say(OUT_MSG, true); return; } curType = t; applyType(); showForm(true); };
     $("types").appendChild(b);
   });
 }
@@ -529,7 +548,7 @@ $("fee").addEventListener("input", calc);
 
 function resetForm() {
   $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-  $("ticketNo").textContent = "#" + nextNum;
+  $("ticketNo").textContent = outOfNums() ? "No numbers left" : "#" + nextNum;
   ["name", "phone", "item", "notes"].forEach(i => $(i).value = "");
   $("suggest").style.display = "none"; $("states").style.display = "none";
   applyType(); updateLoy(); showForm(false);
@@ -566,6 +585,7 @@ function say(text, bad) {
 function saveTicket(noText) {
   const name = $("name").value.trim(), phone = $("phone").value.trim();
   if (!name && !phone) { $("name").focus(); say("Type a name or phone number first.", true); return; }
+  if (outOfNums()) { say(OUT_MSG, true); return; }
   const m = calc();
   const t = {
     num: nextNum++, date: new Date().toISOString(), type: curType.name,
@@ -1105,14 +1125,28 @@ $("saveSet").onclick = () => {
   $("setMsg").textContent = "Saved.";
 };
 
-// ---- reset: erase tickets, customers and stars, back to #1001 (prices stay)
+// ---- ticket numbers: what comes next and where to stop
+function drawNums() { $("setNext").value = outOfNums() ? "" : nextNum; $("setLast").value = outOfNums() ? "" : lastNum; }
+$("saveNums").onclick = () => {
+  const a = Number($("setNext").value), z = Number($("setLast").value);
+  if (!Number.isInteger(a) || !Number.isInteger(z) || a < 1 || z < a) { $("numMsg").textContent = "Type the next number, and a stop number that is the same or higher."; return; }
+  const taken = tickets.concat(deleted).map(t => t.num).filter(n => n >= a && n <= z);
+  if (taken.length) { $("numMsg").textContent = "Ticket #" + Math.min(...taken) + " is already used. Pick other numbers."; return; }
+  nextNum = a; lastNum = z; store("st_next", nextNum); store("st_last", lastNum);
+  $("ticketNo").textContent = "#" + nextNum;
+  $("numMsg").textContent = "Saved. Tickets go from #" + a + " to #" + z + ".";
+};
+$("tabList").addEventListener("click", () => { $("numMsg").textContent = ""; drawNums(); });
+drawNums();
+
+// ---- reset: erase tickets, customers and stars, back to the first number (prices stay)
 $("resetApp").onclick = () => {
   if ($("resetWord").value.trim().toUpperCase() !== "RESET") { $("resetMsg").textContent = "Type RESET in the box first."; return; }
-  tickets = []; deleted = []; customers = {}; nextNum = 1001; readyPdf = null;
-  store("st_tickets", tickets); store("st_deleted", deleted); store("st_customers", customers); store("st_next", nextNum);
+  tickets = []; deleted = []; customers = {}; nextNum = FIRST_NUM; lastNum = LAST_NUM; readyPdf = null;
+  store("st_tickets", tickets); store("st_deleted", deleted); store("st_customers", customers); store("st_next", nextNum); store("st_last", lastNum);
   $("resetWord").value = ""; $("resetWord").blur(); $("search").value = ""; $("allPdf").textContent = "Download PDF (all invoices)"; $("pdfMsg").textContent = "";
-  showTextBtn(null); resetForm(); render(); renderDeleted();
-  $("resetMsg").textContent = "Done. The next ticket is #1001.";
+  showTextBtn(null); resetForm(); render(); renderDeleted(); drawNums();
+  $("resetMsg").textContent = "Done. The next ticket is #" + nextNum + ".";
 };
 
 drawTypes(); resetForm(); render(); renderDeleted();
