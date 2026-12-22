@@ -146,7 +146,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.9.0</div>
+    <div class="ver">v1.10.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -694,7 +694,7 @@ function moneyRows(t) {
 const rowsHtml = t => moneyRows(t).map(r => '<tr class="' + (r[2] || "") + '"><td>' + r[0] + "</td><td>" + r[1] + "</td></tr>").join("");
 
 // ---- draw the invoice as a picture, so it can go to the iPhone share sheet (Print)
-function invoiceImage(t) {
+function invoiceImage(t, type) {
   const W = 850, c = document.createElement("canvas"); c.width = W * 2; c.height = 1100 * 2;
   const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#fff"; g.fillRect(0, 0, W, 1100); g.fillStyle = "#000";
   let y = 70;
@@ -734,46 +734,53 @@ function invoiceImage(t) {
     if (due) { y += 4; g.fillRect(60, y - 30, W - 120, 3); y += 14; }
     text(r[0], 60, size, due); text(r[1], W - 60, size, due, true); y += due ? 46 : 34;
   });
-  return c.toDataURL("image/png");
+  return c.toDataURL(type || "image/png", 0.92);
+}
+
+// one letter-size PDF page holding the invoice sheet, so what's sent is exactly what prints
+function invoicePdf(t) {
+  const jpg = atob(invoiceImage(t, "image/jpeg").split(",")[1]);
+  const draw = "q 612 0 0 792 0 0 cm /Im Do Q";
+  const objs = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /XObject /Subtype /Image /Width 1700 /Height 2200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n" + jpg + "\nendstream",
+    "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream"
+  ];
+  let pdf = "%PDF-1.4\n";
+  const at = objs.map((o, i) => { const here = pdf.length; pdf += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; return here; });
+  const xref = pdf.length;
+  pdf += "xref\n0 " + (objs.length + 1) + "\n0000000000 65535 f \n" +
+    at.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("") +
+    "trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
+  const buf = new Uint8Array(pdf.length);
+  for (let i = 0; i < pdf.length; i++) buf[i] = pdf.charCodeAt(i);
+  return new File([buf], "NorthShore-invoice-" + t.num + ".pdf", { type: "application/pdf" });
+}
+
+// opens the share sheet with the PDF; returns false if this device can't
+function sharePdf(file) {
+  if (!navigator.canShare || !navigator.canShare({ files: [file] })) return false;
+  navigator.share({ files: [file] }).catch(() => {});
+  return true;
 }
 
 function printInvoice(t) {
-  const url = invoiceImage(t);
-  const bytes = atob(url.split(",")[1]), buf = new Uint8Array(bytes.length);
-  for (let i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
-  const file = new File([buf], "NorthShore-ticket-" + t.num + ".png", { type: "image/png" });
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
-  if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
-    navigator.share({ files: [file] }).catch(() => {}); // share sheet → Print
-    return;
-  }
+  if (ios && sharePdf(invoicePdf(t))) return; // share sheet → Print
   const img = $("printImg");
   img.onload = () => window.print();
-  img.removeAttribute("src"); img.src = url;
+  img.removeAttribute("src"); img.src = invoiceImage(t);
 }
 
-function estimateText(t) {
-  const first = (t.name || "").split(" ")[0], repair = t.type === "Vacuum repair";
-  const out = ["Hi" + (first ? " " + first : "") + ",", "Here is your estimate from NorthShore Vacuum.", "",
-    "Ticket #" + t.num];
-  if (t.item) out.push(t.item);
-  const done = repair ? itemLines(t).filter(l => l.work || l.price) : [];
-  if (done.length) {
-    out.push("", "WORK DONE");
-    done.forEach(l => out.push("• " + (l.work || "Repair") + (l.price ? ": " + money(l.price) : "")));
-  }
-  out.push("");
-  if (repair && t.price) {
-    const c = bill(t);
-    out.push("Repair: " + money(t.price));
-    if (c.off) out.push("Senior discount: −" + money(c.off));
-    if (c.credit) out.push("Estimate fee paid: −" + money(c.credit));
-    out.push("Tax (" + c.rate + "%): " + money(c.tax), "", (t.repairPaid ? "TOTAL (PAID): " : "TOTAL DUE: ") + money(c.due));
-  } else {
-    out.push((t.feeLabel || "Estimate fee") + ": " + (t.waived ? "Waived" : money(ticketTotal(t)) + " (with tax)"));
-  }
-  out.push("", "Questions? Call us:", "(713) 451-3247");
-  return out.join("\n");
+function sendInvoice(t) {
+  // the share sheet can't pick the person, so copy their number ready to paste
+  try { navigator.clipboard.writeText(t.phone).catch(() => {}); } catch (e) {}
+  const file = invoicePdf(t);
+  if (sharePdf(file)) return;
+  const a = document.createElement("a"); // no share sheet here: save the PDF so it can be attached
+  a.href = URL.createObjectURL(file); a.download = file.name; a.click();
 }
 
 // put the line you tapped in the middle of what you can see (above the keyboard)
@@ -813,7 +820,7 @@ function openSheet(n) {
     '<div class="acts">' +
     (repair || t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
     (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
-    (phoneKey(t.phone) ? '<button id="sendBtn">Send estimate to customer</button>' : "") +
+    (phoneKey(t.phone) ? '<button id="sendBtn">Send invoice PDF to customer</button>' : "") +
     '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
@@ -827,10 +834,7 @@ function openSheet(n) {
   const again = () => { const y = $("sheet").scrollTop; openSheet(n); $("sheet").scrollTop = y; };
   $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
   $("printBtn").onclick = () => printInvoice(t);
-  if ($("sendBtn")) $("sendBtn").onclick = () => {
-    const num = String(t.phone).replace(/[^\d+]/g, ""), sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "&" : "?";
-    location.href = "sms:" + num + sep + "body=" + encodeURIComponent(estimateText(t));
-  };
+  if ($("sendBtn")) $("sendBtn").onclick = () => sendInvoice(t);
   if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; sync(t); again(); };
   if ($("seniorBtn")) $("seniorBtn").onclick = () => { t.senior = !t.senior; t.repairPaid = false; sync(t); again(); };
   if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; sync(t); again(); };
