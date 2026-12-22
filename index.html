@@ -146,7 +146,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.10.0</div>
+    <div class="ver">v1.11.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -687,7 +687,6 @@ function moneyRows(t) {
     if (b.credit) rows.push(["Less estimate already paid", "−" + money(b.credit)]);
     rows.push(["Subtotal", money(b.sub)], ["Tax (" + b.rate + "%)", money(b.tax)],
               [t.repairPaid ? "TOTAL (PAID)" : "TOTAL DUE", money(b.due), "due"]);
-    if (b.credit) rows.push(["Whole job, with estimate", money(r2(b.due + ticketTotal(t)))]);
   }
   return rows;
 }
