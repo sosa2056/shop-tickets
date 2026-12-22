@@ -56,8 +56,9 @@
   .small{color:#8fa3b8;font-size:15px;margin-top:4px}
   .card a{color:#6cc4ff;text-decoration:none;font-weight:600}
   .badge{padding:3px 10px;border-radius:10px;font-size:13px;font-weight:600;background:#444}
-  .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}
-  .btns{display:flex;gap:6px}
+  .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}.Approved{background:#6b3fa0}
+  .btns{display:grid;grid-template-columns:repeat(3,1fr);column-gap:6px}
+  .btns button.ready{background:#1f8a3a}
   .btns button{flex:1;margin-top:10px;padding:10px;font-size:14px}
   .btns a.smallText{flex:1;display:flex;align-items:center;justify-content:center;margin-top:10px;padding:10px;font-size:14px;font-weight:700;border-radius:14px;background:#1f8a3a;color:#fff;text-decoration:none}
   .ver{color:#ffc94d;font-size:12px;font-weight:700;font-family:ui-monospace,Menlo,monospace}
@@ -135,7 +136,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.5.0</div>
+    <div class="ver">v1.6.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -383,12 +384,14 @@ $("notes").addEventListener("focus", drawStates);
 $("notes").addEventListener("input", drawStates);
 $("notes").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("notes")) $("states").style.display = "none"; }, 250));
 
-// ---- keep the box you're typing in near the top, above the keyboard
+// ---- keep the box you're typing in near the middle of what you can see, above the keyboard
 function lineUp(el) {
   if (document.activeElement !== el) return;
   const wrap = el.closest(".combo") || el;
   const label = el.closest(".fee") || (wrap.previousElementSibling && wrap.previousElementSibling.tagName === "LABEL" ? wrap.previousElementSibling : wrap);
-  window.scrollTo({ top: label.getBoundingClientRect().top + window.scrollY - 10, behavior: "smooth" });
+  const vv = window.visualViewport, seen = vv ? vv.height : window.innerHeight;
+  const top = label.getBoundingClientRect().top, tall = el.getBoundingClientRect().bottom - top;
+  window.scrollTo({ top: top + window.scrollY - (vv ? vv.offsetTop : 0) - Math.max(10, (seen - tall) / 2), behavior: "smooth" });
   // shrink the dropdown so it fits between the box and the keyboard
   setTimeout(() => {
     const drop = wrap.querySelector("#suggest, #states");
@@ -556,13 +559,28 @@ function render() {
       '<div class="btns">' +
         (phoneKey(t.phone) ? '<a class="smallText" href="' + esc(smsLink(t)) + '">Text</a>' : "") +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Called')\">Called</button>" +
-        '<button class="alt" onclick="setStatus(' + t.num + ",'Done')\">Done</button>" +
+        '<button class="alt" onclick="setStatus(' + t.num + ",'Approved')\">Approved</button>" +
+        '<button class="ready" onclick="done(' + t.num + ')">Done</button>' +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Open')\">Reopen</button>" +
         '<button class="alt" onclick="del(' + t.num + ')">Delete</button>' +
       "</div></div>"
   ).join("") || '<div class="small" style="margin-top:14px">No tickets yet.</div>';
 }
 function setStatus(n, s) { const t = tickets.find(x => x.num === n); if (t) { t.status = s; store("st_tickets", tickets); render(); } }
+// Done: mark it finished and open Messages with the pickup text
+function readyText(t) {
+  const first = (t.name || "").split(" ")[0];
+  const thing = t.type === "Vacuum repair" ? "vacuum" : "order";
+  return ["Hi" + (first ? " " + first : "") + ",", "Your " + thing + " is ready for pickup!", "",
+    "Ticket #" + t.num, "NorthShore Vacuum", "(713) 451-3247"].join("\n");
+}
+function done(n) {
+  const t = tickets.find(x => x.num === n); if (!t) return;
+  setStatus(n, "Done");
+  if (!phoneKey(t.phone)) return;
+  const sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "&" : "?";
+  location.href = "sms:" + String(t.phone).replace(/[^\d+]/g, "") + sep + "body=" + encodeURIComponent(readyText(t));
+}
 function del(n) { if (confirm("Delete ticket #" + n + "?")) { tickets = tickets.filter(t => t.num !== n); store("st_tickets", tickets); render(); } }
 $("search").addEventListener("input", render);
 
