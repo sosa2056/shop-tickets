@@ -157,7 +157,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.16.0</div>
+    <div class="ver">v1.17.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -533,7 +533,7 @@ function updateLoy() {
   if (!k) { box.style.display = "none"; return; }
   box.style.display = "block";
   const c = customers[k];
-  if (!c) { box.innerHTML = "New customer: this visit earns <b>" + FIRST_VISIT_STARS + " stars</b>."; return; }
+  if (!c || !c.visits) { box.innerHTML = "New customer: this visit earns <b>" + FIRST_VISIT_STARS + " stars</b>."; return; }
   const left = STARS_FOR_FREE - c.stars;
   box.innerHTML = '<div class="st">' + starRow(c.stars) + "</div>" +
     (left > 0 ? c.stars + " of " + STARS_FOR_FREE + " stars · " + left + " more visit" + (left === 1 ? "" : "s") + " to a free cleaning"
@@ -572,7 +572,8 @@ function saveTicket(noText) {
     let c = customers[k];
     const isNew = !c;
     if (isNew) c = customers[k] = { name: name, phone: phone, stars: 0, visits: 0 };
-    const earned = isNew ? FIRST_VISIT_STARS : STARS_PER_VISIT;
+    const earned = isNew || !c.visits ? FIRST_VISIT_STARS : STARS_PER_VISIT;
+    t.stars = earned; store("st_tickets", tickets);
     c.stars += earned; c.visits++;
     if (name) c.name = name;
     store("st_customers", customers);
@@ -648,9 +649,27 @@ const isVoid = t => t.status === "Void";
 function voidTicket(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
   if (!confirm("Void ticket #" + n + (t.name ? " (" + t.name + ")" : "") + "? It will show $0.00.")) return;
-  t.before = t.status; setStatus(n, "Void");
+  t.before = t.status; takeStars(t); setStatus(n, "Void");
 }
-function unvoid(n) { const t = tickets.find(x => x.num === n); if (t) setStatus(n, t.before || "Open"); }
+function unvoid(n) { const t = tickets.find(x => x.num === n); if (t) { giveStars(t); setStatus(n, t.before || "Open"); } }
+
+// a voided visit earns nothing: take its stars back, and return them on undo
+function takeStars(t) {
+  const c = customers[phoneKey(t.phone)];
+  if (!c) return;
+  // tickets saved before v1.17 didn't record their stars: the first visit for a number earned more
+  const first = !tickets.concat(deleted).some(x => x.num < t.num && phoneKey(x.phone) === phoneKey(t.phone) && !isVoid(x));
+  const earned = t.stars || (first ? FIRST_VISIT_STARS : STARS_PER_VISIT);
+  t.starsTaken = Math.min(earned, c.stars); // never below zero
+  c.stars -= t.starsTaken; c.visits = Math.max(0, c.visits - 1);
+  store("st_customers", customers);
+}
+function giveStars(t) {
+  const c = customers[phoneKey(t.phone)];
+  if (!c || t.starsTaken == null) return;
+  c.stars += t.starsTaken; c.visits++; delete t.starsTaken;
+  store("st_customers", customers);
+}
 
 // Done: mark it finished and open Messages with the pickup text
 function readyText(t) {
