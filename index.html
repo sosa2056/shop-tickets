@@ -101,16 +101,28 @@
   #sheet .pick button.on{background:#2d6cdf;border-color:#2d6cdf}
   #sheet .custom{max-width:600px;margin:8px auto 0;display:flex;gap:8px}
   #sheet .custom button{width:auto;margin:0;padding:0 22px}
+  #printImg{display:none}
   @media print{
-    body{background:#fff;padding:0}
-    body>*:not(#sheet){display:none!important}
-    #sheet{position:static;background:#fff;padding:0;overflow:visible}
-    #sheet>*:not(.paper){display:none!important}
-    #sheet .paper{max-width:420px;border:1px solid #999}
+    body{background:#fff;padding:0;margin:0;max-width:none}
+    body>*{display:none!important}
+    body>#printImg{display:block!important;width:100%}
   }
-  details{margin-top:22px}
-  summary{color:#8fa3b8;padding:8px 0}
-  .row{display:flex;gap:10px}.row>div{flex:1}
+  #sheet{padding-bottom:60vh}
+  #sheet .cs{font-size:18px;font-weight:700;color:#000}
+  #sheet .cs span{color:#000;font-weight:800;font-size:14px}
+  #sheet .item{border-top:1px solid #ddd;padding:10px 0}
+  #sheet .item>span{display:block;color:#666;font-size:12px;text-transform:uppercase;margin-bottom:4px}
+  #sheet .irow{display:flex;gap:8px}
+  #sheet .irow input,#sheet .choose input{background:#fff;color:#111;border:0;border-bottom:2px solid #999;border-radius:0;padding:8px 2px;font-size:17px;min-width:0}
+  #sheet .irow .amt{width:auto;flex:none;margin:0;padding:8px 10px;min-width:96px;font-size:17px;background:#eef2f7;color:#111;border-radius:10px}
+  #sheet .drop{display:none;max-height:240px;overflow-y:auto;overscroll-behavior:contain;border:1px solid #bbb;border-radius:10px;margin-top:4px}
+  #sheet .drop div{padding:12px;border-bottom:1px solid #eee;font-size:17px}
+  #sheet .drop div.on{background:#dbe8ff;font-weight:700}
+  #sheet .drop div.done{position:sticky;bottom:0;background:#2d6cdf;color:#fff;text-align:center;font-weight:700}
+  #sheet .choose{display:none;flex-wrap:wrap;gap:6px;margin-top:8px}
+  #sheet .choose button{width:auto;margin:0;padding:10px 14px;font-size:16px}
+  #sheet .choose .custom{display:none;width:100%;gap:8px}
+  #sheet .choose .custom input{flex:1}
 </style>
 </head>
 <body>
@@ -118,7 +130,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.3.0</div>
+    <div class="ver">v1.4.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -193,6 +205,8 @@
 </div>
 
 <div id="sheet"></div>
+
+<img id="printImg" alt="">
 
 <script>
 const $ = id => document.getElementById(id);
@@ -555,77 +569,204 @@ $("list").addEventListener("click", e => {
   if (c) openSheet(+c.dataset.num);
 });
 const WORK = ["Unclogging", "Cleaning", "New belt", "New belt set", "Wash filters", "New filters", "New fan", "New motor"];
-const QUICK_PRICES = [38.50, 40.50, 58.50, 60.50, 89.50];
+const QUICK_PRICES = [30.50, 38.50, 40.50, 58.50, 60.50, 89.50];
 const prices = () => settings.prices && settings.prices.length ? settings.prices : QUICK_PRICES;
+
+// up to 3 lines: the main one, plus two optional
+function itemLines(t) {
+  if (!t.lines) t.lines = [{ work: (t.work || []).join(", "), price: t.price || 0 }, { work: "", price: 0 }, { work: "", price: 0 }];
+  return t.lines;
+}
+const splitWork = v => String(v || "").split(",").map(x => x.trim()).filter(Boolean);
+function sync(t) {
+  t.price = r2(itemLines(t).reduce((n, l) => n + (l.price || 0), 0));
+  t.work = itemLines(t).reduce((all, l) => all.concat(splitWork(l.work)), []);
+  if (t.taxRate == null) t.taxRate = settings.tax;
+  store("st_tickets", tickets);
+}
 
 // repair price (before tax) minus the estimate already paid, then tax on what's left
 function bill(t) {
   const fee = t.fee != null ? t.fee : (t.est || 0);
   const credit = t.paid && !t.waived ? fee : 0;
-  const sub = r2(Math.max(0, (t.price || 0) - credit));
+  const off = t.senior ? r2((t.price || 0) * 0.05 + 1e-9) : 0; // senior discount, 5% of the repair price
+  const sub = r2(Math.max(0, (t.price || 0) - off - credit));
   const rate = t.taxRate != null ? t.taxRate : settings.tax;
   const tax = r2(sub * rate / 100 + 1e-9);
-  return { fee: fee, credit: credit, sub: sub, rate: rate, tax: tax, due: r2(sub + tax) };
+  return { fee: fee, off: off, credit: credit, sub: sub, rate: rate, tax: tax, due: r2(sub + tax) };
 }
-function saveSheet(n) {
-  const y = $("sheet").scrollTop;
-  store("st_tickets", tickets); openSheet(n); $("sheet").scrollTop = y;
+
+// the money rows, shared by the screen, the printout and the text
+function moneyRows(t) {
+  const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + " · " + payText(t)]];
+  if (t.type === "Vacuum repair" && t.price) {
+    rows.push(["Repair price", money(t.price)]);
+    if (b.off) rows.push(["Senior discount (5%)", "−" + money(b.off)]);
+    if (b.credit) rows.push(["Less estimate already paid", "−" + money(b.credit)]);
+    rows.push(["Subtotal", money(b.sub)], ["Tax (" + b.rate + "%)", money(b.tax)],
+              [t.repairPaid ? "TOTAL (PAID)" : "TOTAL DUE", money(b.due), "due"]);
+    if (b.credit) rows.push(["Whole job, with estimate", money(r2(b.due + ticketTotal(t)))]);
+  }
+  return rows;
+}
+const rowsHtml = t => moneyRows(t).map(r => '<tr class="' + (r[2] || "") + '"><td>' + r[0] + "</td><td>" + r[1] + "</td></tr>").join("");
+
+// ---- draw the invoice as a picture, so it can go to the iPhone share sheet (Print)
+function invoiceImage(t) {
+  const W = 850, c = document.createElement("canvas"); c.width = W * 2; c.height = 1100 * 2;
+  const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#fff"; g.fillRect(0, 0, W, 1100); g.fillStyle = "#000";
+  let y = 70;
+  const font = (size, bold) => g.font = (bold ? "bold " : "") + size + "px Helvetica, Arial, sans-serif";
+  const text = (str, x, size, bold, right) => { font(size, bold); g.textAlign = right ? "right" : "left"; g.fillText(str, x, y); };
+  const wrap = (str, size, bold) => {
+    font(size, bold); g.textAlign = "left";
+    let row = "";
+    String(str).split(" ").forEach(w => {
+      const next = row ? row + " " + w : w;
+      if (row && g.measureText(next).width > W - 120) { g.fillText(row, 60, y); y += size + 8; row = w; } else row = next;
+    });
+    g.fillText(row, 60, y); y += size + 8;
+  };
+  const rule = h => { g.fillRect(60, y, W - 120, h || 1); y += 34; };
+  text("NorthShore Vacuum · (713) 451-3247", 60, 24, true); text("Ticket #" + t.num, W - 60, 24, true, true); y += 30;
+  text(new Date(t.date).toLocaleDateString() + " · " + t.type, 60, 18); y += 16; rule(3);
+  text("Name: " + (t.name || "—"), 60, 22, true); text("Phone: " + (t.phone || "—"), W - 60, 22, true, true); y += 36;
+  wrap("Brand & model: " + (t.item || "—"), 22); y += 4; rule();
+  text("CUSTOMER STATES", 60, 18, true); y += 30; wrap(t.notes || "—", 24, true); y += 4; rule();
+  if (t.type === "Vacuum repair") {
+    text("WORK DONE", 60, 18, true); y += 32;
+    itemLines(t).forEach((l, i) => {
+      if (!l.work && !l.price && i) return;
+      if (l.price) text(money(l.price), W - 60, 22, false, true);
+      const room = l.work || "—";
+      font(22); g.textAlign = "left";
+      let row = "";
+      room.split(" ").forEach(w => { const next = row ? row + " " + w : w; if (row && g.measureText(next).width > W - 260) { g.fillText(row, 60, y); y += 30; row = w; } else row = next; });
+      g.fillText(row, 60, y); y += 34;
+    });
+    rule();
+  }
+  moneyRows(t).forEach(r => {
+    const due = r[2] === "due", size = due ? 30 : 22;
+    if (due) { y += 4; g.fillRect(60, y - 30, W - 120, 3); y += 14; }
+    text(r[0], 60, size, due); text(r[1], W - 60, size, due, true); y += due ? 46 : 34;
+  });
+  return c.toDataURL("image/png");
+}
+
+function printInvoice(t) {
+  const url = invoiceImage(t);
+  const bytes = atob(url.split(",")[1]), buf = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
+  const file = new File([buf], "NorthShore-ticket-" + t.num + ".png", { type: "image/png" });
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  if (ios && navigator.canShare && navigator.canShare({ files: [file] })) {
+    navigator.share({ files: [file] }).catch(() => {}); // share sheet → Print
+    return;
+  }
+  const img = $("printImg");
+  img.onload = () => window.print();
+  img.removeAttribute("src"); img.src = url;
+}
+
+function estimateText(t) {
+  const first = (t.name || "").split(" ")[0];
+  let s = "Hi" + (first ? " " + first : "") + ", this is NorthShore Vacuum. Ticket #" + t.num + (t.item ? " (" + t.item + ")" : "") + ".\n";
+  if (t.work && t.work.length) s += "Work: " + t.work.join(", ") + "\n";
+  moneyRows(t).forEach(r => s += r[0] + ": " + r[1] + "\n");
+  return s.trim();
 }
 
 function openSheet(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
-  const repair = t.type === "Vacuum repair", b = bill(t), work = t.work || [];
-  const line = (k, v) => '<div class="line"><span>' + k + "</span><b>" + (v || "—") + "</b></div>";
-  const row = (k, v, cls) => '<tr class="' + (cls || "") + '"><td>' + k + "</td><td>" + v + "</td></tr>";
-  let cost = row(esc(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + " · " + payText(t));
-  if (repair && t.price) {
-    cost += row("Repair price", money(t.price));
-    if (b.credit) cost += row("Less estimate already paid", "−" + money(b.credit));
-    cost += row("Subtotal", money(b.sub)) + row("Tax (" + b.rate + "%)", money(b.tax)) +
-            row(t.repairPaid ? "PAID IN FULL" : "Due at pickup", money(b.due), "due");
-  }
+  const repair = t.type === "Vacuum repair", lines = itemLines(t);
+  const itemHtml = (l, i) =>
+    '<div class="item" data-i="' + i + '"><span>' + (i ? "Extra item (optional)" : "Work done") + "</span>" +
+    '<div class="irow"><input class="work" placeholder="Tap to pick or type" autocomplete="off" value="' + esc(l.work) + '">' +
+    '<button class="amt">' + (l.price ? money(l.price) : "$ Price") + "</button></div>" +
+    '<div class="drop"></div><div class="choose">' +
+      prices().map(v => '<button data-p="' + v + '">' + money(v) + "</button>").join("") +
+      '<button class="alt" data-c="1">Custom</button>' + (l.price ? '<button class="alt" data-p="0">Clear</button>' : "") +
+      '<div class="custom"><input type="number" inputmode="decimal" step="0.01" placeholder="Type price"><button class="set">Set</button></div>' +
+    "</div></div>";
   $("sheet").innerHTML =
     '<div class="paper">' +
     '<div class="head"><span>NorthShore Vacuum · (713) 451-3247</span><span>Ticket #' + t.num + "</span></div>" +
     '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
     '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b></div><div><span>Phone</span><b>" +
       (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
-    line("Brand & model", esc(t.item)) +
-    '<div class="line"><table>' + cost + "</table></div>" +
-    '<div class="line states"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
-    (repair ? line("Work done", esc(work.join(", "))) : "") +
-    "</div>" +
-    (repair ?
-      '<h3>Work done</h3><div class="pick" id="workPick">' +
-        WORK.map(w => '<button data-w="' + w + '" class="' + (work.includes(w) ? "on" : "") + '">' + w + "</button>").join("") + "</div>" +
-      '<h3>Repair price (before tax)</h3><div class="pick" id="pricePick">' +
-        prices().map(v => '<button data-p="' + v + '" class="' + (t.price === v ? "on" : "") + '">' + money(v) + "</button>").join("") + "</div>" +
-      '<div class="custom"><input id="customPrice" type="number" inputmode="decimal" step="0.01" placeholder="Custom price" value="' +
-        (t.price && !prices().includes(t.price) ? t.price.toFixed(2) : "") + '"><button id="setCustom">Set</button></div>' : "") +
+    '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>" +
+    '<div class="line cs"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
+    (repair ? lines.map(itemHtml).join("") +
+      '<button id="seniorBtn" class="' + (t.senior ? "" : "alt") + '">' + (t.senior ? "✓ Senior discount 5% (tap to remove)" : "Add senior discount 5%") + "</button>" : "") +
+    '<div class="line"><table>' + rowsHtml(t) + "</table></div></div>" +
     '<div class="acts">' +
     (t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark estimate not paid" : "Mark estimate paid") + "</button>") +
     (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
+    (phoneKey(t.phone) ? '<button id="sendBtn">Send estimate to customer</button>' : "") +
     '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
+
+  const again = () => { const y = $("sheet").scrollTop; openSheet(n); $("sheet").scrollTop = y; };
   $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
-  $("printBtn").onclick = () => window.print();
-  if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; saveSheet(n); };
-  if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; saveSheet(n); };
-  if (!repair) return;
-  const setPrice = v => { t.price = v > 0 ? v : 0; t.taxRate = settings.tax; t.repairPaid = false; saveSheet(n); };
-  $("workPick").onclick = e => {
-    const w = e.target.dataset.w; if (!w) return;
-    t.work = work.includes(w) ? work.filter(x => x !== w) : work.concat(w);
-    saveSheet(n);
+  $("printBtn").onclick = () => printInvoice(t);
+  if ($("sendBtn")) $("sendBtn").onclick = () => {
+    const num = String(t.phone).replace(/[^\d+]/g, ""), sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "&" : "?";
+    location.href = "sms:" + num + sep + "body=" + encodeURIComponent(estimateText(t));
   };
-  $("pricePick").onclick = e => { const v = e.target.dataset.p; if (v) setPrice(t.price === +v ? 0 : +v); };
-  $("setCustom").onclick = () => setPrice(r2($("customPrice").value));
+  if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; sync(t); again(); };
+  if ($("seniorBtn")) $("seniorBtn").onclick = () => { t.senior = !t.senior; t.repairPaid = false; sync(t); again(); };
+  if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; sync(t); again(); };
+
+  $("sheet").querySelectorAll(".item").forEach(el => {
+    const l = lines[+el.dataset.i], input = el.querySelector(".work"), drop = el.querySelector(".drop"),
+          choose = el.querySelector(".choose"), custom = el.querySelector(".custom"), num = custom.querySelector("input");
+    const refresh = () => { sync(t); $("sheet").querySelector("table").innerHTML = rowsHtml(t); };
+
+    // work dropdown: tap to check off, type to get the closest match
+    const draw = () => {
+      const parts = input.value.split(","), last = parts[parts.length - 1].trim().toLowerCase();
+      const typing = last && !WORK.some(w => w.toLowerCase() === last);
+      const have = splitWork(input.value).map(x => x.toLowerCase());
+      drop.innerHTML = "";
+      const row = (label, cls, tap) => {
+        const d = document.createElement("div"); d.textContent = label; d.className = cls;
+        d.addEventListener("mousedown", e => e.preventDefault());
+        d.addEventListener("click", tap); drop.appendChild(d);
+      };
+      WORK.filter(w => !typing || w.toLowerCase().includes(last)).forEach(w => {
+        const on = have.includes(w.toLowerCase());
+        row((on ? "✓ " : "") + w, on ? "on" : "", () => {
+          let list = splitWork(input.value);
+          if (typing) list.pop();
+          list = list.some(x => x.toLowerCase() === w.toLowerCase()) ? list.filter(x => x.toLowerCase() !== w.toLowerCase()) : list.concat(w);
+          input.value = list.join(", "); l.work = input.value; refresh();
+          const y = drop.scrollTop; draw(); drop.scrollTop = y;
+        });
+      });
+      row("Done", "done", () => { drop.style.display = "none"; input.blur(); });
+      drop.style.display = "block";
+    };
+    input.addEventListener("focus", () => { choose.style.display = "none"; draw(); setTimeout(() => el.scrollIntoView({ block: "start", behavior: "smooth" }), 300); });
+    input.addEventListener("input", () => { l.work = input.value; refresh(); draw(); });
+    input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) drop.style.display = "none"; }, 250));
+
+    // price: quick picks, or custom with the number keyboard
+    const setPrice = v => { l.price = v > 0 ? v : 0; t.taxRate = settings.tax; t.repairPaid = false; sync(t); again(); };
+    el.querySelector(".amt").onclick = () => { drop.style.display = "none"; choose.style.display = choose.style.display === "flex" ? "none" : "flex"; };
+    choose.querySelectorAll("[data-p]").forEach(b => b.onclick = () => setPrice(+b.dataset.p));
+    choose.querySelector("[data-c]").onclick = () => { custom.style.display = "flex"; num.focus(); setTimeout(() => el.scrollIntoView({ block: "start", behavior: "smooth" }), 300); };
+    let used = false;
+    const commit = () => { if (used || !r2(num.value)) return; used = true; setPrice(r2(num.value)); };
+    custom.querySelector(".set").onclick = commit;
+    num.addEventListener("change", () => setTimeout(commit, 150)); // the keyboard's Done button sets it too
+  });
 }
 
 // ---- backup
 $("csv").onclick = () => {
-  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "work", "price", "due", "repairPaid", "status"];
+  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "work", "price", "due", "repairPaid", "senior", "status"];
   const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => {
     const v = c === "due" ? (t.price ? bill(t).due : "") : c === "work" ? (t.work || []).join("; ") : c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
     return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
