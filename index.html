@@ -146,7 +146,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.11.0</div>
+    <div class="ver">v1.12.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -215,7 +215,8 @@
 <div class="view" id="viewList">
   <input id="search" placeholder="Search name, phone, brand, ticket #...">
   <div id="list"></div>
-  <button class="alt" id="csv">Download backup</button>
+  <button class="alt" id="allPdf">Download PDF (all invoices)</button>
+  <div class="small" id="pdfMsg"></div>
 
   <details>
     <summary>Default prices</summary>
@@ -315,21 +316,20 @@ function drawTypes() {
   });
 }
 // the app opens on the ticket type only; the rest appears after a type is tapped.
-// For vacuum repair the type buttons go away too, so the customer only sees what to fill in.
+// The type buttons go away too, so the customer only sees what to fill in.
 function showForm(on) {
   $("form").hidden = !on;
-  $("pick").hidden = on && curType === TYPES[0];
-  $("changeType").hidden = curType !== TYPES[0];
+  $("pick").hidden = on;
   hideNewTab();
   drawTypes();
-  custStep(on && curType === TYPES[0]); // repair: the customer fills in name and number first
+  custStep(on); // the customer fills in name and number first
   if (on) { $("msg").style.display = "none"; $("textBox").style.display = "none"; window.scrollTo(0, 0); }
 }
 $("changeType").onclick = () => showForm(false);
 
-// while a repair ticket is being filled out, there is no New ticket button to hit by accident
+// while a ticket is being filled out, there is no New ticket button to hit by accident
 function hideNewTab() {
-  document.body.classList.toggle("filling", $("viewNew").classList.contains("on") && !$("form").hidden && curType === TYPES[0]);
+  document.body.classList.toggle("filling", $("viewNew").classList.contains("on") && !$("form").hidden);
 }
 
 // customer step: big name and phone only. Nothing else to tap, no ticket list.
@@ -603,6 +603,7 @@ $("name").addEventListener("focus", () => $("textBox").style.display = "none");
 
 // ---- ticket list
 function render() {
+  readyPdf = null; $("allPdf").textContent = "Download PDF (all invoices)";
   const q = $("search").value.toLowerCase();
   const shown = tickets.filter(t => !q || [t.num, t.name, t.phone, t.item, t.notes, t.type].join(" ").toLowerCase().includes(q));
   $("list").innerHTML = shown.map(t =>
@@ -693,9 +694,10 @@ function moneyRows(t) {
 const rowsHtml = t => moneyRows(t).map(r => '<tr class="' + (r[2] || "") + '"><td>' + r[0] + "</td><td>" + r[1] + "</td></tr>").join("");
 
 // ---- draw the invoice as a picture, so it can go to the iPhone share sheet (Print)
-function invoiceImage(t, type) {
-  const W = 850, c = document.createElement("canvas"); c.width = W * 2; c.height = 1100 * 2;
-  const g = c.getContext("2d"); g.scale(2, 2); g.fillStyle = "#fff"; g.fillRect(0, 0, W, 1100); g.fillStyle = "#000";
+function invoiceImage(t, type, scale) {
+  const k = scale || 2;
+  const W = 850, c = document.createElement("canvas"); c.width = W * k; c.height = 1100 * k;
+  const g = c.getContext("2d"); g.scale(k, k); g.fillStyle = "#fff"; g.fillRect(0, 0, W, 1100); g.fillStyle = "#000";
   let y = 70;
   const font = (size, bold) => g.font = (bold ? "bold " : "") + size + "px Helvetica, Arial, sans-serif";
   const text = (str, x, size, bold, right) => { font(size, bold); g.textAlign = right ? "right" : "left"; g.fillText(str, x, y); };
@@ -733,20 +735,28 @@ function invoiceImage(t, type) {
     if (due) { y += 4; g.fillRect(60, y - 30, W - 120, 3); y += 14; }
     text(r[0], 60, size, due); text(r[1], W - 60, size, due, true); y += due ? 46 : 34;
   });
-  return c.toDataURL(type || "image/png", 0.92);
+  const url = c.toDataURL(type || "image/png", 0.92);
+  c.width = c.height = 0; // free the memory, the phone has a limit
+  return url;
 }
 
-// one letter-size PDF page holding the invoice sheet, so what's sent is exactly what prints
-function invoicePdf(t) {
-  const jpg = atob(invoiceImage(t, "image/jpeg").split(",")[1]);
-  const draw = "q 612 0 0 792 0 0 cm /Im Do Q";
-  const objs = [
-    "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /XObject << /Im 4 0 R >> >> /Contents 5 0 R >>",
-    "<< /Type /XObject /Subtype /Image /Width 1700 /Height 2200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n" + jpg + "\nendstream",
-    "<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream"
-  ];
+// builds a PDF from pages of pictures. Each picture: {t: ticket, scale, x, y, w, h} in points
+function makePdf(pages, W, H, name) {
+  const objs = ["<< /Type /Catalog /Pages 2 0 R >>", ""], kids = [];
+  const add = o => objs.push(o); // returns the object's number
+  pages.forEach(pics => {
+    const imgs = pics.map(p => {
+      const jpg = atob(invoiceImage(p.t, "image/jpeg", p.scale).split(",")[1]);
+      return add("<< /Type /XObject /Subtype /Image /Width " + 850 * p.scale + " /Height " + 1100 * p.scale +
+        " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n" + jpg + "\nendstream");
+    });
+    let draw = pics.map((p, i) => "q " + p.w + " 0 0 " + p.h + " " + p.x + " " + p.y + " cm /Im" + i + " Do Q").join("\n");
+    if (pics[0].w < W) draw += "\n0.6 G [4 4] 0 d " + W / 2 + " 20 m " + W / 2 + " " + (H - 20) + " l S"; // cut line
+    const content = add("<< /Length " + draw.length + " >>\nstream\n" + draw + "\nendstream");
+    kids.push(add("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + W + " " + H + "] /Resources << /XObject << " +
+      imgs.map((n, i) => "/Im" + i + " " + n + " 0 R").join(" ") + " >> >> /Contents " + content + " 0 R >>"));
+  });
+  objs[1] = "<< /Type /Pages /Kids [" + kids.map(n => n + " 0 R").join(" ") + "] /Count " + kids.length + " >>";
   let pdf = "%PDF-1.4\n";
   const at = objs.map((o, i) => { const here = pdf.length; pdf += (i + 1) + " 0 obj\n" + o + "\nendobj\n"; return here; });
   const xref = pdf.length;
@@ -755,7 +765,20 @@ function invoicePdf(t) {
     "trailer\n<< /Size " + (objs.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
   const buf = new Uint8Array(pdf.length);
   for (let i = 0; i < pdf.length; i++) buf[i] = pdf.charCodeAt(i);
-  return new File([buf], "NorthShore-invoice-" + t.num + ".pdf", { type: "application/pdf" });
+  return new File([buf], name, { type: "application/pdf" });
+}
+
+// one invoice on one letter page, so what's sent is exactly what prints
+const invoicePdf = t => makePdf([[{ t: t, scale: 2, x: 0, y: 0, w: 612, h: 792 }]], 612, 792, "NorthShore-invoice-" + t.num + ".pdf");
+
+// every ticket, oldest first, two tall invoices side by side on a sideways letter page
+function allInvoicesPdf() {
+  const list = tickets.slice().sort((a, b) => a.num - b.num), pages = [];
+  list.forEach((t, i) => {
+    if (i % 2 === 0) pages.push([]);
+    pages[pages.length - 1].push({ t: t, scale: 1.5, x: (i % 2) * 396, y: 50, w: 396, h: 512 });
+  });
+  return makePdf(pages, 792, 612, "NorthShore-invoices-" + new Date().toISOString().slice(0, 10) + ".pdf");
 }
 
 // opens the share sheet with the PDF; returns false if this device can't
@@ -883,18 +906,30 @@ function openSheet(n) {
   });
 }
 
-// ---- backup
-$("csv").onclick = () => {
-  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "work", "price", "due", "repairPaid", "senior", "status"];
-  const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => {
-    const v = c === "paid" && t.type === "Vacuum repair" ? !t.waived : c === "due" ? (t.price ? bill(t).due : "") : c === "work" ? (t.work || []).join("; ") : c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
-    return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
-  }).join(",")));
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([rows.join("\n")], { type: "text/csv" }));
-  a.download = "northshore-tickets-" + new Date().toISOString().slice(0, 10) + ".csv";
-  a.click();
+// ---- all invoices as one PDF
+let readyPdf = null; // a big PDF can take too long for the iPhone to allow sharing on the same tap
+$("allPdf").onclick = () => {
+  const btn = $("allPdf"), label = "Download PDF (all invoices)";
+  if (!tickets.length) { $("pdfMsg").textContent = "No tickets yet."; return; }
+  const give = file => {
+    readyPdf = null; btn.textContent = label; $("pdfMsg").textContent = "";
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).catch(e => {
+        if (e.name !== "NotAllowedError") return; // they closed the share menu
+        readyPdf = file; btn.textContent = "PDF ready: tap to open";
+      });
+      return;
+    }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+  };
+  if (readyPdf) return give(readyPdf);
+  $("pdfMsg").textContent = "Making your PDF...";
+  setTimeout(() => {
+    try { give(allInvoicesPdf()); } catch (e) { $("pdfMsg").textContent = "Couldn't make the PDF. Close the app and try again."; }
+  }, 50);
 };
+$("search").addEventListener("input", () => { readyPdf = null; });
 
 // ---- defaults
 $("setEst").value = settings.est; $("setTax").value = settings.tax; $("setPrices").value = prices().map(n => n.toFixed(2)).join(", ");
