@@ -46,12 +46,29 @@
   .combo{position:relative}
   #viewNew{padding-bottom:60vh} /* room to scroll a field above the keyboard */
   #states .done{position:sticky;bottom:0;background:#2d6cdf;text-align:center;font-weight:700}
-  #suggest,#states{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-  #suggest div,#states div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
-  #suggest div:last-child,#states div:last-child{border-bottom:0}
-  #suggest div:active,#states div:active{background:#2d6cdf}
+  #suggest,#states,.rDrop{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  #suggest div,#states div,.rDrop div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
+  #suggest div:last-child,#states div:last-child,.rDrop div:last-child{border-bottom:0}
+  #suggest div:active,#states div:active,.rDrop div:active{background:#2d6cdf}
   #suggest b,#states b{color:#ffc94d;font-weight:700}
   #suggest .more{color:#8fa3b8;font-size:14px}
+  .rDrop div{display:flex;justify-content:space-between}
+  .rDrop span{color:#ffc94d}
+  .rDrop .gone{color:#ff8a80}
+  #staff.rent{display:flex;flex-direction:column} /* rentals: the money goes right under the equipment */
+  #staff.rent #notesBox{order:1}
+  #staff.rent>button{order:2}
+  .rentRow{display:grid;grid-template-columns:1fr 106px 78px;gap:6px}
+  #rentRows .rentRow{margin-bottom:8px}
+  .rentRow input,.rentRow select{font-size:16px;padding:15px 10px;min-width:0}
+  .rentRow select{-webkit-appearance:none;appearance:none;background:#16212d url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%238fa3b8'/%3E%3C/svg%3E") no-repeat right 9px center}
+  .rentRow .rName{padding-right:4px}
+  @media(max-width:374px){.rentRow .rName{font-size:14px;padding-left:8px}} /* small phones: fit the longer names */
+  .rentRow .rPrice{text-align:right;padding:15px 8px 15px 4px;-moz-appearance:textfield}
+  .rPrice::-webkit-inner-spin-button{-webkit-appearance:none;margin:0} /* the little arrows cover the last digit */
+  .rentRow.noPrice .rPrice{border-color:#ffc94d}
+  .rentRow.blank:not(:first-child) .rName{grid-column:1/-1}
+  .rentRow.blank:not(:first-child) .rDay,.rentRow.blank:not(:first-child) .rPrice{display:none}
   .fees{background:#16212d;border-radius:14px;padding:14px;margin-top:6px}
   .fee{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:18px}
   .fee input{width:120px;text-align:right;padding:8px 10px;font-size:18px}
@@ -158,7 +175,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.22.0</div>
+    <div class="ver">v1.23.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -192,23 +209,32 @@
 
   <div id="staff">
 
+  <div id="itemBox">
   <label>Brand &amp; model</label>
   <div class="combo">
     <input id="item" placeholder="Tap to pick, or start typing (ex: Kir...)" autocomplete="off" autocorrect="off" autocapitalize="words">
     <div id="suggest"></div>
   </div>
+  </div>
 
+  <div id="rentBox" hidden>
+  <div class="rentRow"><label>Equipment rented</label><label>Days</label><label>Price</label></div>
+  <div id="rentRows"></div>
+  </div>
+
+  <div id="notesBox">
   <label>Customer states</label>
   <div class="combo">
     <textarea id="notes" rows="3" placeholder="Tap to pick, or type what the customer says"></textarea>
     <div id="states"></div>
+  </div>
   </div>
 
   <label id="costLabel">Estimate cost</label>
   <div class="swipeWrap" id="swipe">
     <div class="waivedBg">Fee waived · $0.00<small>Swipe right to put it back</small></div>
   <div class="fees">
-    <div class="fee"><span id="feeLabel">Estimate fee</span><input id="fee" type="number" inputmode="decimal" step="0.01"></div>
+    <div class="fee"><span id="feeLabel">Estimate fee</span><input id="fee" type="number" inputmode="decimal" step="0.01"><span id="sub" hidden></span></div>
     <div class="fee"><span id="taxLabel">Tax</span><span id="tax"></span></div>
     <div class="fee tot"><span>Total</span><span id="total"></span></div>
   </div>
@@ -282,7 +308,7 @@ const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 // ---- ticket types: label for the cost box, and whether the default estimate fee loads
 const TYPES = [
   { name: "Vacuum repair",        cost: "Estimate cost", fee: "Estimate fee", useEst: true },
-  { name: "Equipment rental",     cost: "Rental cost",   fee: "Rental price", useEst: false },
+  { name: "Equipment rental",     cost: "Rental cost",   fee: "Rental price", useEst: false, rent: true },
   { name: "Vacuum purchase",      cost: "Purchase",      fee: "Price",        useEst: false }
 ];
 
@@ -395,7 +421,12 @@ function applyType() {
   setWaived(false);
   $("swipeHint").style.display = curType.useEst ? "block" : "none";
   $("costLabel").textContent = curType.cost;
-  $("feeLabel").textContent = curType.fee;
+  const rent = !!curType.rent; // rentals list their equipment, and the subtotal adds itself up
+  $("staff").classList.toggle("rent", rent);
+  $("rentBox").hidden = $("sub").hidden = !rent;
+  $("itemBox").hidden = $("fee").hidden = rent;
+  $("rentRows").innerHTML = ""; if (rent) rentChanged();
+  $("feeLabel").textContent = rent ? "Subtotal" : curType.fee;
   $("fee").value = curType.useEst ? settings.est.toFixed(2) : "";
   $("fee").placeholder = "0.00";
   calc();
@@ -483,6 +514,69 @@ $("notes").addEventListener("focus", drawStates);
 $("notes").addEventListener("input", drawStates);
 $("notes").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("notes")) $("states").style.display = "none"; }, 250));
 
+// ---- equipment rental: one line per item (equipment, days, price)
+// 0 = no price yet: the box stays empty and gets typed in
+const RENTALS = [
+  { name: "Buffer",           Weekday: 65, Weekend: 85 },
+  { name: "Extractor",        Weekday: 65, Weekend: 85 },
+  { name: "Shop-Vac (small)", Weekday: 25, Weekend: 0 },
+  { name: "Shop-Vac (large)", Weekday: 35, Weekend: 0 },
+  { name: "Rug Doctor",       Weekday: 0,  Weekend: 0 }
+];
+const rentRows = () => Array.from($("rentRows").children);
+const rGet = (row, cls) => row.querySelector(cls).value.trim();
+const rUsed = row => !!(rGet(row, ".rName") || rGet(row, ".rPrice"));
+const rentLines = () => rentRows().filter(rUsed).map(row => ({ name: rGet(row, ".rName") || "Equipment", day: rGet(row, ".rDay"), price: r2(rGet(row, ".rPrice")) }));
+
+// one empty line is always waiting under the ones in use, never more than one
+function rentChanged() {
+  rentRows().slice(0, -1).forEach(row => { if (!rUsed(row) && !row.contains(document.activeElement)) row.remove(); });
+  const last = $("rentRows").lastElementChild;
+  if (!last || rUsed(last)) addRent();
+  rentRows().forEach((row, i, all) => {
+    if (i && !rUsed(row)) row.querySelector(".rDay").value = rGet(all[i - 1], ".rDay"); // same days as the item above
+    row.classList.toggle("blank", !rUsed(row));
+    row.classList.toggle("noPrice", rUsed(row) && !rGet(row, ".rPrice"));
+    row.querySelector(".rName").placeholder = i ? "Add another" : "Pick or type";
+  });
+  calc();
+}
+function addRent() {
+  const row = document.createElement("div"), today = new Date().getDay();
+  row.className = "combo rentRow";
+  row.innerHTML = '<input class="rName" autocomplete="off" autocorrect="off" autocapitalize="words">' +
+    '<select class="rDay"><option>Weekday</option><option>Weekend</option></select>' +
+    '<input class="rPrice" type="number" inputmode="decimal" step="0.01" placeholder="Price"><div class="rDrop"></div>';
+  $("rentRows").appendChild(row);
+  const name = row.querySelector(".rName"), day = row.querySelector(".rDay"), price = row.querySelector(".rPrice"), drop = row.querySelector(".rDrop");
+  day.value = today === 0 || today === 6 ? "Weekend" : "Weekday";
+  const preset = () => RENTALS.find(x => x.name.toLowerCase() === name.value.trim().toLowerCase());
+  const fill = () => { const p = preset(); if (p) price.value = p[day.value] ? p[day.value].toFixed(2) : ""; };
+  const draw = typing => {
+    const q = name.value.trim().toLowerCase();
+    drop.innerHTML = "";
+    const add = (label, note, cls, tap) => {
+      const d = document.createElement("div"), s = document.createElement("span");
+      d.textContent = label; d.className = cls; s.textContent = note; d.appendChild(s);
+      d.addEventListener("mousedown", e => e.preventDefault()); // keep the keyboard up
+      d.addEventListener("click", () => { tap(); drop.style.display = "none"; rentChanged(); });
+      drop.appendChild(d);
+    };
+    RENTALS.filter(x => !q || preset() || x.name.toLowerCase().includes(q)).forEach(x =>
+      add(x.name, x[day.value] ? money(x[day.value]) : "", "", () => { name.value = x.name; fill(); if (price.value) name.blur(); else price.focus(); }));
+    if (q && !typing) add("Remove this one", "", "gone", () => { name.value = price.value = ""; name.blur(); });
+    drop.style.display = drop.firstChild ? "block" : "none";
+  };
+  name.addEventListener("focus", () => draw(false));
+  name.addEventListener("input", () => { if (name.value.trim()) fill(); else price.value = ""; rentChanged(); draw(true); });
+  day.addEventListener("change", () => { fill(); rentChanged(); });
+  price.addEventListener("input", rentChanged);
+  [name, price].forEach(el => {
+    el.addEventListener("focus", () => setTimeout(() => lineUp(el), 300));
+    el.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== name) drop.style.display = "none"; if (row.isConnected) rentChanged(); }, 200));
+  });
+}
+
 // ---- keep the box you're typing in near the middle of what you can see, above the keyboard
 function lineUp(el) {
   if (document.activeElement !== el) return;
@@ -493,7 +587,7 @@ function lineUp(el) {
   window.scrollTo({ top: top + window.scrollY - (vv ? vv.offsetTop : 0) - Math.max(10, (seen - tall) / 2), behavior: "smooth" });
   // shrink the dropdown so it fits between the box and the keyboard
   setTimeout(() => {
-    const drop = wrap.querySelector("#suggest, #states");
+    const drop = wrap.querySelector("#suggest, #states, .rDrop");
     if (!drop) return;
     const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
     drop.style.maxHeight = Math.max(150, Math.min(300, h - el.getBoundingClientRect().bottom - 12)) + "px";
@@ -502,7 +596,7 @@ function lineUp(el) {
 ["name", "phone", "item", "notes", "fee"].forEach(id => $(id).addEventListener("focus", () => setTimeout(() => lineUp($(id)), 300)));
 if (window.visualViewport) window.visualViewport.addEventListener("resize", () => {
   const el = document.activeElement;
-  if (el && ["name", "phone", "item", "notes", "fee"].includes(el.id)) lineUp(el); // keyboard just opened
+  if (el && (["name", "phone", "item", "notes", "fee"].includes(el.id) || el.closest("#rentRows"))) lineUp(el); // keyboard just opened
 });
 
 // ---- swipe the cost box to waive the fee (vacuum repair only)
@@ -537,7 +631,8 @@ function setWaived(on) { waived = on; $("swipe").classList.toggle("waived", on);
 
 // ---- money
 function calc() {
-  const fee = waived ? 0 : r2($("fee").value), tax = r2(fee * settings.tax / 100);
+  const fee = waived ? 0 : r2(curType.rent ? rentLines().reduce((n, l) => n + l.price, 0) : $("fee").value), tax = r2(fee * settings.tax / 100);
+  $("sub").textContent = money(fee);
   $("taxLabel").textContent = "Tax (" + settings.tax + "%)";
   $("tax").textContent = money(tax);
   $("total").textContent = money(fee + tax);
@@ -585,12 +680,15 @@ function saveTicket(noText) {
   const name = $("name").value.trim(), phone = $("phone").value.trim();
   if (!name && !phone) { $("name").focus(); say("Type a name or phone number first.", true); return; }
   if (outOfNums()) { say(OUT_MSG, true); return; }
+  const noPrice = curType.rent && rentRows().find(row => rUsed(row) && !rGet(row, ".rPrice"));
+  if (noPrice) { noPrice.querySelector(".rPrice").focus(); say("Type a price for the " + rGet(noPrice, ".rName") + ".", true); return; }
   const m = calc();
   const t = {
     num: nextNum++, date: new Date().toISOString(), type: curType.name,
     name: name, phone: phone, item: $("item").value.trim(), notes: stateParts().join(", "),
     fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, waived: waived, paid: false, status: "Open", noText: noText
   };
+  if (curType.rent) { t.rent = rentLines(); t.taxRate = settings.tax; t.item = t.rent.map(l => l.name).join(", "); }
   tickets.unshift(t);
   store("st_tickets", tickets); store("st_next", nextNum);
 
@@ -621,7 +719,8 @@ function smsBody(t) {
   const fee = t.fee != null ? t.fee : t.est;
   const out = ["Hi" + (first ? " " + first : "") + ",", "Thanks for choosing NorthShore Vacuum!", "",
     "Ticket #" + t.num, t.type || "Vacuum repair"];
-  if (t.item) out.push(t.item);
+  if (t.rent) t.rent.forEach(l => out.push(l.name + " (" + l.day + "): " + money(l.price)));
+  else if (t.item) out.push(t.item);
   if (fee) out.push("", (t.feeLabel || "Estimate fee") + ": " + money(fee) + " + tax = " + money(ticketTotal(t)));
   if ((t.type || "Vacuum repair") === "Vacuum repair") out.push("", "We'll call you in 1 to 2 business days.");
   if (c) out.push("", c.stars >= STARS_FOR_FREE
@@ -841,6 +940,7 @@ function bill(t) {
 // the money rows, shared by the screen, the printout and the text
 function moneyRows(t) {
   if (isVoid(t)) return [["VOID", money(0), "due"]];
+  if (t.rent) return addPayRow(t, [["Subtotal", money(t.fee)], ["Tax (" + t.taxRate + "%)", money(t.tax)], [t.paid ? "TOTAL (PAID)" : "TOTAL DUE", money(t.total), "due"]]);
   const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + payNote(t)]];
   // once there's a repair price, an unpaid estimate is part of it, not an extra charge
   if (t.type === "Vacuum repair" && t.price && t.estUnpaid && !t.waived) rows[0] = ["Estimate fee", "Not paid · included below"];
@@ -885,18 +985,26 @@ function invoiceImage(t, type, scale) {
   text(new Date(t.date).toLocaleDateString() + " · " + t.type, 60, 18); y += 16; rule(3);
   text("Name: " + (t.name || "—"), 60, 22, true); text("Phone: " + (t.phone || "—"), W - 60, 22, true, true); y += 36;
   if (t.noText) { text("DO NOT TEXT · CALL ONLY", 60, 22, true); y += 36; }
-  wrap("Brand & model: " + (t.item || "—"), 22); y += 4; rule();
+  // a name on the left, wrapped if it's long, with its price on the right
+  const priced = (label, price) => {
+    if (price && !isVoid(t)) text(money(price), W - 60, 22, false, true);
+    font(22); g.textAlign = "left";
+    let row = "";
+    label.split(" ").forEach(w => { const next = row ? row + " " + w : w; if (row && g.measureText(next).width > W - 260) { g.fillText(row, 60, y); y += 30; row = w; } else row = next; });
+    g.fillText(row, 60, y); y += 34;
+  };
+  if (t.rent) {
+    text("EQUIPMENT RENTED", 60, 18, true); y += 32;
+    if (!t.rent.length) priced("—");
+    t.rent.forEach(l => priced(l.name + " (" + l.day + ")", l.price));
+    rule();
+  } else { wrap("Brand & model: " + (t.item || "—"), 22); y += 4; rule(); }
   text("CUSTOMER STATES", 60, 18, true); y += 30; wrap(t.notes || "—", 24, true); y += 4; rule();
   if (t.type === "Vacuum repair") {
     text("WORK DONE", 60, 18, true); y += 32;
     itemLines(t).forEach((l, i) => {
       if (!l.work && !l.price && i) return;
-      if (l.price && !isVoid(t)) text(money(l.price), W - 60, 22, false, true);
-      const room = l.work || "—";
-      font(22); g.textAlign = "left";
-      let row = "";
-      room.split(" ").forEach(w => { const next = row ? row + " " + w : w; if (row && g.measureText(next).width > W - 260) { g.fillText(row, 60, y); y += 30; row = w; } else row = next; });
-      g.fillText(row, 60, y); y += 34;
+      priced(l.work || "—", l.price);
     });
     rule();
   }
@@ -1011,7 +1119,9 @@ function openSheet(n) {
     '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
     '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b>" + (t.noText ? '<div class="noText">DO NOT TEXT · CALL ONLY</div>' : "") + "</div><div><span>Phone</span><b>" +
       (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
-    '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>" +
+    (t.rent ? '<div class="line"><span>Equipment rented</span>' + (t.rent.map(l =>
+        '<div class="two"><b>' + esc(l.name) + ' <small class="muted">' + l.day + "</small></b><b>" + (isVoid(t) ? "" : money(l.price)) + "</b></div>").join("") || "<b>—</b>") + "</div>"
+      : '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>") +
     '<div class="line cs"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
     (repair ? lines.map(itemHtml).join("") +
       '<div class="seniorRow"><button id="seniorBtn" class="' + (t.senior ? "on" : "") + '">' + (t.senior ? "✓ Senior 5%" : "+ Senior 5%") + "</button>" +
