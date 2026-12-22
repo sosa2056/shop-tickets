@@ -66,7 +66,9 @@
   .small{color:#8fa3b8;font-size:15px;margin-top:4px}
   .card a{color:#6cc4ff;text-decoration:none;font-weight:600}
   .badge{padding:3px 10px;border-radius:10px;font-size:13px;font-weight:600;background:#444}
-  .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}.Approved{background:#6b3fa0}
+  .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}.Approved{background:#6b3fa0}.Void{background:#8b1e2d}
+  .card button.voidBtn{display:block;width:auto;margin:10px auto 0;padding:7px 22px;font-size:13px;background:none;color:#ff8a80;border:1px solid #6b2b35;border-radius:20px}
+  #sheet .voidStamp{color:#b00020;margin:8px 0}
   .btns{display:grid;grid-template-columns:repeat(3,1fr);column-gap:6px}
   .btns button.ready{background:#1f8a3a}
   #list .card,#delList .card{touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .15s}
@@ -152,7 +154,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.14.0</div>
+    <div class="ver">v1.15.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -624,18 +626,29 @@ function render() {
   $("list").innerHTML = shown.map(t =>
     '<div class="card" data-num="' + t.num + '">' +
       '<div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + '</span><span class="badge ' + t.status + '">' + t.status + "</span></div>" +
-      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + payNote(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "") + "</div>" +
+      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + (isVoid(t) ? money(0) : money(ticketTotal(t)) + payNote(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "")) + "</div>" +
       '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
       (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
       (t.noText ? '<div class="noText">Do not text · Call only</div>' : "") +
+      (isVoid(t) ? '<button class="voidBtn" onclick="unvoid(' + t.num + ')">Undo void</button>' :
       '<div class="btns">' +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Called')\">Called</button>" +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Approved')\">Approved</button>" +
         '<button class="ready" onclick="done(' + t.num + ')">Done</button>' +
-      "</div></div>"
+      '</div><button class="voidBtn" onclick="voidTicket(' + t.num + ')">Void</button>') +
+      "</div>"
   ).join("") || '<div class="small" style="margin-top:14px">No tickets yet.</div>';
 }
 function setStatus(n, s) { const t = tickets.find(x => x.num === n); if (t) { t.status = s; store("st_tickets", tickets); render(); } }
+// Void: the ticket stays on record with its number, but shows $0.00
+const isVoid = t => t.status === "Void";
+function voidTicket(n) {
+  const t = tickets.find(x => x.num === n); if (!t) return;
+  if (!confirm("Void ticket #" + n + (t.name ? " (" + t.name + ")" : "") + "? It will show $0.00.")) return;
+  t.before = t.status; setStatus(n, "Void");
+}
+function unvoid(n) { const t = tickets.find(x => x.num === n); if (t) setStatus(n, t.before || "Open"); }
+
 // Done: mark it finished and open Messages with the pickup text
 function readyText(t) {
   const first = (t.name || "").split(" ")[0];
@@ -674,13 +687,24 @@ function purge() {
   const keep = deleted.filter(t => Date.now() - t.deletedAt < KEEP_MS);
   if (keep.length !== deleted.length) { deleted = keep; store("st_deleted", deleted); }
 }
+let delShown = "";
+const goneIn = t => {
+  const left = Math.max(0, Math.ceil((t.deletedAt + KEEP_MS - Date.now()) / 1000));
+  return "Gone for good in " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " · swipe right to get it back";
+};
 function renderDeleted() {
   purge();
+  // same tickets as before: only change the countdown, so a swipe in progress isn't cut off
+  const ids = deleted.map(t => t.num).join();
+  if (ids && ids === delShown) {
+    $("delList").querySelectorAll(".left").forEach((el, i) => el.textContent = goneIn(deleted[i]));
+    return;
+  }
+  delShown = ids;
   $("delCount").textContent = deleted.length ? " (" + deleted.length + ")" : "";
   $("delList").innerHTML = deleted.map(t => {
-    const left = Math.max(0, Math.ceil((t.deletedAt + KEEP_MS - Date.now()) / 1000));
     return '<div class="card" data-num="' + t.num + '"><div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + "</span></div>" +
-      '<div class="small">Gone for good in ' + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " · swipe right to get it back</div></div>";
+      '<div class="small left">' + goneIn(t) + "</div></div>";
   }).join("") || '<div class="small" style="margin-top:10px">Nothing deleted.</div>';
 }
 
@@ -765,6 +789,7 @@ function bill(t) {
 
 // the money rows, shared by the screen, the printout and the text
 function moneyRows(t) {
+  if (isVoid(t)) return [["VOID", money(0), "due"]];
   const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + payNote(t)]];
   // once there's a repair price, an unpaid estimate is part of it, not an extra charge
   if (t.type === "Vacuum repair" && t.price && t.estUnpaid && !t.waived) rows[0] = ["Estimate fee", "Not paid · included below"];
@@ -808,7 +833,7 @@ function invoiceImage(t, type, scale) {
     text("WORK DONE", 60, 18, true); y += 32;
     itemLines(t).forEach((l, i) => {
       if (!l.work && !l.price && i) return;
-      if (l.price) text(money(l.price), W - 60, 22, false, true);
+      if (l.price && !isVoid(t)) text(money(l.price), W - 60, 22, false, true);
       const room = l.work || "—";
       font(22); g.textAlign = "left";
       let row = "";
@@ -822,6 +847,10 @@ function invoiceImage(t, type, scale) {
     if (due) { y += 4; g.fillRect(60, y - 30, W - 120, 3); y += 14; }
     text(r[0], 60, size, due); text(r[1], W - 60, size, due, true); y += due ? 46 : 34;
   });
+  if (isVoid(t)) { // big stamp across the page
+    g.save(); g.translate(W / 2, 800); g.rotate(-0.35); g.fillStyle = "rgba(176,0,32,.3)";
+    g.font = "bold 230px Helvetica, Arial, sans-serif"; g.textAlign = "center"; g.fillText("VOID", 0, 80); g.restore();
+  }
   const url = c.toDataURL(type || "image/png", 0.92);
   c.width = c.height = 0; // free the memory, the phone has a limit
   return url;
@@ -907,7 +936,7 @@ if (window.visualViewport) window.visualViewport.addEventListener("resize", () =
 
 function openSheet(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
-  const repair = t.type === "Vacuum repair", lines = itemLines(t);
+  const repair = t.type === "Vacuum repair" && !isVoid(t), lines = itemLines(t);
   const itemHtml = (l, i) =>
     '<div class="item" data-i="' + i + '"><span>' + (i ? "Extra item (optional)" : "Work done") + "</span>" +
     '<div class="irow"><input class="work" placeholder="Tap to pick or type" autocomplete="off" value="' + esc(l.work) + '">' +
@@ -920,6 +949,7 @@ function openSheet(n) {
   $("sheet").innerHTML =
     '<div class="paper">' +
     '<div class="head"><div><div class="shop">NorthShore Vacuum</div><a class="shopTel" href="tel:7134513247">(713) 451-3247</a></div><span>Ticket #' + t.num + "</span></div>" +
+    (isVoid(t) ? '<div class="stamp voidStamp">VOID · $0.00</div>' : "") +
     '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
     '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b>" + (t.noText ? '<div class="noText">DO NOT TEXT · CALL ONLY</div>' : "") + "</div><div><span>Phone</span><b>" +
       (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
@@ -931,9 +961,9 @@ function openSheet(n) {
       "</div>" : "") +
     '<div class="line"><table>' + rowsHtml(t) + "</table></div></div>" +
     '<div class="acts">' +
-    (repair || t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
+    (t.type === "Vacuum repair" || t.waived || isVoid(t) ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
     (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
-    (phoneKey(t.phone) && !t.noText ? '<button id="sendBtn">Send invoice picture to customer</button>' : "") +
+    (phoneKey(t.phone) && !t.noText && !isVoid(t) ? '<button id="sendBtn">Send invoice picture to customer</button>' : "") +
     '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
