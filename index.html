@@ -61,6 +61,8 @@
   #msg{display:none;margin-top:12px;padding:14px;border-radius:14px;background:#14532d;font-size:17px;font-weight:600}
   #textBox{display:none;margin-top:10px}
   .textBtn{display:block;text-align:center;font-size:19px;font-weight:700;padding:18px;border-radius:14px;background:#1f8a3a;color:#fff;text-decoration:none}
+  .copyRow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+  .copyRow button{margin:0;padding:15px 6px;font-size:16px}
   .card{background:#16212d;border-radius:14px;padding:14px;margin-top:10px}
   .top{display:flex;justify-content:space-between;font-weight:700;font-size:18px}
   .small{color:#8fa3b8;font-size:15px;margin-top:4px}
@@ -157,7 +159,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.19.0</div>
+    <div class="ver">v1.20.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -646,8 +648,28 @@ function showTextBtn(t) {
   a.className = "textBtn"; a.href = smsLink(t);
   a.textContent = "💬 Text " + (t.name ? t.name.split(" ")[0] : "customer") + " their ticket";
   a.onclick = () => setTimeout(() => box.style.display = "none", 500);
-  box.appendChild(a);
+  box.appendChild(a); box.appendChild(copyRow(t));
   box.style.display = "block";
+}
+// copy buttons, for texting from another app (TextNow, Google Voice) instead of Messages.
+// Number first, then the text: a phone only holds one copied thing at a time.
+function copyRow(t) {
+  const row = document.createElement("div"), ready = t.status === "Done";
+  row.className = "copyRow";
+  const add = (label, copied, value) => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "alt"; b.textContent = b.dataset.label = label;
+    b.onclick = async () => {
+      try { await navigator.clipboard.writeText(value()); }
+      catch (e) { b.textContent = "Couldn't copy, try again"; return; }
+      row.querySelectorAll("button").forEach(x => x.textContent = x.dataset.label); // the other one isn't copied anymore
+      b.textContent = copied;
+    };
+    row.appendChild(b);
+  };
+  add("Copy phone number", "Number copied ✓", () => String(t.phone).replace(/[^\d+]/g, ""));
+  add(ready ? "Copy pickup text" : "Copy text", "Text copied ✓", () => ready ? readyText(t) : smsBody(t));
+  return row;
 }
 $("name").addEventListener("focus", () => $("textBox").style.display = "none");
 
@@ -1037,7 +1059,7 @@ function openSheet(n) {
   const again = () => { const y = $("sheet").scrollTop; openSheet(n); $("sheet").scrollTop = y; };
   $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
   $("printBtn").onclick = () => printInvoice(t);
-  if ($("sendBtn")) $("sendBtn").onclick = () => sendInvoice(t);
+  if ($("sendBtn")) { $("sendBtn").onclick = () => sendInvoice(t); $("sendBtn").after(copyRow(t)); }
   if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; sync(t); again(); };
   $("sheet").querySelectorAll("[data-pay]").forEach(b => b.onclick = () => { // tap again to clear
     t.pay = t.pay === b.dataset.pay ? "" : b.dataset.pay; sync(t); again();
