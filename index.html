@@ -68,6 +68,9 @@
   .badge{padding:3px 10px;border-radius:10px;font-size:13px;font-weight:600;background:#444}
   .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}.Approved{background:#6b3fa0}.Void{background:#8b1e2d}
   .card button.voidBtn{display:block;width:auto;margin:10px auto 0;padding:7px 22px;font-size:13px;background:none;color:#ff8a80;border:1px solid #6b2b35;border-radius:20px}
+  #sheet .payRow{display:flex;gap:8px;padding:10px 0}
+  #sheet .payRow button{flex:1;margin:0;padding:12px;font-size:17px;background:#eef2f7;color:#111;border:2px solid #eef2f7;border-radius:12px}
+  #sheet .payRow button.on{background:#2d6cdf;border-color:#2d6cdf;color:#fff}
   #sheet .voidStamp{color:#b00020;margin:8px 0}
   .btns{display:grid;grid-template-columns:repeat(3,1fr);column-gap:6px}
   .btns button.ready{background:#1f8a3a}
@@ -154,7 +157,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.15.0</div>
+    <div class="ver">v1.16.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -800,6 +803,13 @@ function moneyRows(t) {
     rows.push(["Subtotal", money(b.sub)], ["Tax (" + b.rate + "%)", money(b.tax)],
               [t.repairPaid ? "TOTAL (PAID)" : "TOTAL DUE", money(b.due), "due"]);
   }
+  return addPayRow(t, rows);
+}
+// "Paid with" goes right above the total
+function addPayRow(t, rows) {
+  if (!t.pay) return rows;
+  const i = rows.findIndex(r => r[2] === "due");
+  rows.splice(i < 0 ? rows.length : i, 0, ["Paid with", t.pay]);
   return rows;
 }
 const rowsHtml = t => moneyRows(t).map(r => '<tr class="' + (r[2] || "") + '"><td>' + r[0] + "</td><td>" + r[1] + "</td></tr>").join("");
@@ -959,6 +969,8 @@ function openSheet(n) {
       '<div class="seniorRow"><button id="seniorBtn" class="' + (t.senior ? "on" : "") + '">' + (t.senior ? "✓ Senior 5%" : "+ Senior 5%") + "</button>" +
       (t.waived ? "" : ' <button id="unpaidBtn" class="' + (t.estUnpaid ? "warn" : "on") + '">' + (t.estUnpaid ? "Deposit not paid" : "✓ Deposit paid") + "</button>") +
       "</div>" : "") +
+    (isVoid(t) ? "" : '<div class="payRow">' + ["Card", "Cash"].map(v =>
+      '<button data-pay="' + v + '" class="' + (t.pay === v ? "on" : "") + '">' + (t.pay === v ? "✓ " : "") + v + "</button>").join("") + "</div>") +
     '<div class="line"><table>' + rowsHtml(t) + "</table></div></div>" +
     '<div class="acts">' +
     (t.type === "Vacuum repair" || t.waived || isVoid(t) ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
@@ -979,6 +991,9 @@ function openSheet(n) {
   $("printBtn").onclick = () => printInvoice(t);
   if ($("sendBtn")) $("sendBtn").onclick = () => sendInvoice(t);
   if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; sync(t); again(); };
+  $("sheet").querySelectorAll("[data-pay]").forEach(b => b.onclick = () => { // tap again to clear
+    t.pay = t.pay === b.dataset.pay ? "" : b.dataset.pay; sync(t); again();
+  });
   if ($("unpaidBtn")) $("unpaidBtn").onclick = () => { t.estUnpaid = !t.estUnpaid; t.repairPaid = false; sync(t); again(); };
   if ($("seniorBtn")) $("seniorBtn").onclick = () => { t.senior = !t.senior; t.repairPaid = false; sync(t); again(); };
   if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; sync(t); again(); };
