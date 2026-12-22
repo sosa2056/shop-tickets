@@ -29,6 +29,12 @@
   .types{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   #changeType{width:auto;margin:6px 0 0;padding:8px 0;background:none;color:#6cc4ff;font-size:15px;font-weight:600}
   [hidden]{display:none!important}
+  #custHead{font-size:23px;line-height:1.3;margin:8px 0 0}
+  body.cust nav,body.cust .ticketNo,body.cust #loy{display:none!important}
+  body.cust #form label{font-size:20px;font-weight:800;color:#fff;text-transform:none;letter-spacing:0;margin-top:22px}
+  body.cust #name,body.cust #phone{font-size:25px;font-weight:600;border:2px solid #6b86a6}
+  body.cust #name:focus,body.cust #phone:focus{border-color:#6cc4ff;outline:none}
+  #custDone{background:#1f8a3a;font-size:23px;padding:20px;margin-top:24px}
   .types button{margin:0;padding:14px 8px;font-size:16px;background:#1b2836;color:#cdd8e4;border:1px solid #2a3a4c}
   .types button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
@@ -138,7 +144,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.7.0</div>
+    <div class="ver">v1.8.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -162,12 +168,16 @@
   <div id="form" hidden>
   <button id="changeType" type="button">‹ Change ticket type</button>
 
-  <label>Customer name</label>
+  <h2 id="custHead">Please type your name and phone number</h2>
+  <label id="nameLabel">Customer name</label>
   <input id="name" placeholder="Name" autocomplete="off" autocapitalize="words">
 
-  <label>Phone number</label>
+  <label id="phoneLabel">Phone number</label>
   <input id="phone" type="tel" inputmode="tel" placeholder="Phone number" autocomplete="off">
   <div id="loy"></div>
+  <button id="custDone" type="button">All done ✓</button>
+
+  <div id="staff">
 
   <label>Brand &amp; model</label>
   <div class="combo">
@@ -193,6 +203,7 @@
   <div class="hint" id="swipeHint">‹ Swipe left to waive fee</div>
 
   <button id="save">Save ticket</button>
+  </div>
   </div>
   <div id="msg"></div>
   <div id="textBox"></div>
@@ -307,9 +318,24 @@ function showForm(on) {
   $("pick").hidden = on && curType === TYPES[0];
   $("changeType").hidden = curType !== TYPES[0];
   drawTypes();
+  custStep(on && curType === TYPES[0]); // repair: the customer fills in name and number first
   if (on) { $("msg").style.display = "none"; $("textBox").style.display = "none"; window.scrollTo(0, 0); }
 }
 $("changeType").onclick = () => showForm(false);
+
+// customer step: big name and phone only. Nothing else to tap, no ticket list.
+function custStep(on) {
+  document.body.classList.toggle("cust", on);
+  $("staff").hidden = on; $("custHead").hidden = !on; $("custDone").hidden = !on;
+  $("nameLabel").textContent = on ? "Your name" : "Customer name";
+  $("phoneLabel").textContent = on ? "Your phone number" : "Phone number";
+  $("changeType").textContent = on ? "‹ Back" : "‹ Change ticket type";
+}
+$("custDone").onclick = () => {
+  if (!$("name").value.trim() && !$("phone").value.trim()) { say("Please type your name and phone number.", true); return; }
+  document.activeElement.blur();
+  custStep(false); window.scrollTo(0, 0);
+};
 
 function applyType() {
   setWaived(false);
