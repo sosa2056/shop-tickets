@@ -69,6 +69,11 @@
   .Open{background:#8a5a00}.Called{background:#1b5e8a}.Done{background:#1f6b2f}.Approved{background:#6b3fa0}
   .btns{display:grid;grid-template-columns:repeat(3,1fr);column-gap:6px}
   .btns button.ready{background:#1f8a3a}
+  #list .card,#delList .card{touch-action:pan-y;user-select:none;-webkit-user-select:none;transition:transform .15s}
+  .noText{color:#ff8a80;font-weight:800;font-size:14px;margin-top:4px;text-transform:uppercase}
+  #sheet .noText{color:#b00020}
+  .drawers{display:flex;flex-wrap:wrap;gap:4px 24px;margin-top:14px}
+  .drawers details[open]{flex-basis:100%}
   .btns button{flex:1;margin-top:10px;padding:10px;font-size:14px}
   .btns a.smallText{flex:1;display:flex;align-items:center;justify-content:center;margin-top:10px;padding:10px;font-size:14px;font-weight:700;border-radius:14px;background:#1f8a3a;color:#fff;text-decoration:none}
   .ver{color:#ffc94d;font-size:12px;font-weight:700;font-family:ui-monospace,Menlo,monospace}
@@ -146,7 +151,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.12.0</div>
+    <div class="ver">v1.13.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -203,7 +208,8 @@
   </div>
   <div class="hint" id="swipeHint">‹ Swipe left to waive fee</div>
 
-  <button id="save">Save ticket</button>
+  <button id="save">Save with text</button>
+  <button id="saveQuiet" class="alt">Save without text (call only)</button>
   </div>
   <button id="changeType" type="button">Change ticket</button>
   </div>
@@ -218,6 +224,7 @@
   <button class="alt" id="allPdf">Download PDF (all invoices)</button>
   <div class="small" id="pdfMsg"></div>
 
+  <div class="drawers">
   <details>
     <summary>Default prices</summary>
     <div class="card">
@@ -230,6 +237,11 @@
       <div class="small" id="setMsg"></div>
     </div>
   </details>
+  <details>
+    <summary>Deleted invoices<span id="delCount"></span></summary>
+    <div id="delList"></div>
+  </details>
+  </div>
 </div>
 
 <div id="sheet"></div>
@@ -536,14 +548,14 @@ function say(text, bad) {
   clearTimeout(say.t); say.t = setTimeout(() => m.style.display = "none", 5000);
 }
 
-$("save").onclick = () => {
+function saveTicket(noText) {
   const name = $("name").value.trim(), phone = $("phone").value.trim();
   if (!name && !phone) { $("name").focus(); say("Type a name or phone number first.", true); return; }
   const m = calc();
   const t = {
     num: nextNum++, date: new Date().toISOString(), type: curType.name,
     name: name, phone: phone, item: $("item").value.trim(), notes: stateParts().join(", "),
-    fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, waived: waived, paid: false, status: "Open"
+    fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, waived: waived, paid: false, status: "Open", noText: noText
   };
   tickets.unshift(t);
   store("st_tickets", tickets); store("st_next", nextNum);
@@ -563,9 +575,11 @@ $("save").onclick = () => {
   }
   resetForm();
   say(text);
-  showTextBtn(t);
-  if (phoneKey(t.phone)) location.href = smsLink(t); // opens Messages; you tap send
-};
+  showTextBtn(noText ? null : t);
+  if (!noText && phoneKey(t.phone)) location.href = smsLink(t); // opens Messages; you tap send
+}
+$("save").onclick = () => saveTicket(false);
+$("saveQuiet").onclick = () => saveTicket(true);
 
 // ---- text the customer (opens Messages with the text already written)
 function smsBody(t) {
@@ -612,13 +626,11 @@ function render() {
       '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + payNote(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "") + "</div>" +
       '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
       (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
+      (t.noText ? '<div class="noText">Do not text · Call only</div>' : "") +
       '<div class="btns">' +
-        (phoneKey(t.phone) ? '<a class="smallText" href="' + esc(smsLink(t)) + '">Text</a>' : "") +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Called')\">Called</button>" +
         '<button class="alt" onclick="setStatus(' + t.num + ",'Approved')\">Approved</button>" +
         '<button class="ready" onclick="done(' + t.num + ')">Done</button>' +
-        '<button class="alt" onclick="setStatus(' + t.num + ",'Open')\">Reopen</button>" +
-        '<button class="alt" onclick="del(' + t.num + ')">Delete</button>' +
       "</div></div>"
   ).join("") || '<div class="small" style="margin-top:14px">No tickets yet.</div>';
 }
@@ -634,10 +646,81 @@ function done(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
   setStatus(n, "Done");
   if (!phoneKey(t.phone)) return;
+  if (t.noText) { alert("Do not text. Call " + (t.name || "the customer") + " at " + t.phone + "."); return; }
   const sep = /iPhone|iPad|iPod|Macintosh/.test(navigator.userAgent) ? "&" : "?";
   location.href = "sms:" + String(t.phone).replace(/[^\d+]/g, "") + sep + "body=" + encodeURIComponent(readyText(t));
 }
-function del(n) { if (confirm("Delete ticket #" + n + "?")) { tickets = tickets.filter(t => t.num !== n); store("st_tickets", tickets); render(); } }
+// ---- delete: swipe left, confirm, then it waits 5 minutes in Deleted invoices
+const KEEP_MS = 5 * 60 * 1000;
+let deleted = load("st_deleted", []);
+function del(n) {
+  const t = tickets.find(x => x.num === n); if (!t) return;
+  if (!confirm("Are you sure you want to delete ticket #" + n + (t.name ? " (" + t.name + ")" : "") + "?\n\nYou have 5 minutes to get it back.")) return;
+  t.deletedAt = Date.now();
+  deleted.unshift(t); store("st_deleted", deleted);
+  tickets = tickets.filter(x => x.num !== n); store("st_tickets", tickets);
+  render(); renderDeleted();
+}
+function restore(n) {
+  purge();
+  const t = deleted.find(x => x.num === n); if (!t) return;
+  delete t.deletedAt;
+  tickets.push(t); tickets.sort((a, b) => b.num - a.num); store("st_tickets", tickets);
+  deleted = deleted.filter(x => x.num !== n); store("st_deleted", deleted);
+  render(); renderDeleted();
+}
+function purge() {
+  const keep = deleted.filter(t => Date.now() - t.deletedAt < KEEP_MS);
+  if (keep.length !== deleted.length) { deleted = keep; store("st_deleted", deleted); }
+}
+function renderDeleted() {
+  purge();
+  $("delCount").textContent = deleted.length ? " (" + deleted.length + ")" : "";
+  $("delList").innerHTML = deleted.map(t => {
+    const left = Math.max(0, Math.ceil((t.deletedAt + KEEP_MS - Date.now()) / 1000));
+    return '<div class="card" data-num="' + t.num + '"><div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + "</span></div>" +
+      '<div class="small">Gone for good in ' + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " · swipe right to get it back</div></div>";
+  }).join("") || '<div class="small" style="margin-top:10px">Nothing deleted.</div>';
+}
+
+// slide a card sideways (finger or mouse); way is -1 for left, 1 for right
+let swipedAt = 0;
+function swipeable(box, way, act) {
+  let card = null, x0, y0, dx, side;
+  const start = (el, x, y) => { card = el.closest(".card"); x0 = x; y0 = y; dx = 0; side = false; };
+  const move = (x, y, e) => {
+    if (!card) return;
+    const mx = x - x0, my = y - y0;
+    if (!side) {
+      if (Math.abs(my) > 10 && Math.abs(my) > Math.abs(mx)) { card = null; return; } // scrolling, leave it
+      if (Math.abs(mx) < 10) return;
+      side = true;
+    }
+    if (e.cancelable) e.preventDefault();
+    dx = way < 0 ? Math.min(0, mx) : Math.max(0, mx);
+    card.style.transform = "translateX(" + dx + "px)";
+  };
+  const end = () => {
+    if (!card) return;
+    const el = card; card = null;
+    el.style.transform = "";
+    if (!side) return;
+    swipedAt = Date.now();
+    if (Math.abs(dx) > 90) setTimeout(() => act(+el.dataset.num), 60);
+  };
+  box.addEventListener("touchstart", e => start(e.target, e.touches[0].clientX, e.touches[0].clientY), { passive: true });
+  box.addEventListener("touchmove", e => move(e.touches[0].clientX, e.touches[0].clientY, e), { passive: false });
+  box.addEventListener("touchend", end); box.addEventListener("touchcancel", end);
+  box.addEventListener("mousedown", e => start(e.target, e.clientX, e.clientY));
+  box.addEventListener("mousemove", e => { if (e.buttons) move(e.clientX, e.clientY, e); });
+  box.addEventListener("mouseup", end); box.addEventListener("mouseleave", end);
+  box.addEventListener("click", e => { if (Date.now() - swipedAt < 400) { e.stopPropagation(); e.preventDefault(); } }, true);
+}
+swipeable($("list"), -1, del);
+swipeable($("delList"), 1, restore);
+setInterval(() => { if (deleted.length) renderDeleted(); }, 1000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renderDeleted(); });
+
 $("search").addEventListener("input", render);
 
 // ---- full-screen invoice
@@ -715,6 +798,7 @@ function invoiceImage(t, type, scale) {
   text("(713) 451-3247", 60, 22, true); y += 30;
   text(new Date(t.date).toLocaleDateString() + " · " + t.type, 60, 18); y += 16; rule(3);
   text("Name: " + (t.name || "—"), 60, 22, true); text("Phone: " + (t.phone || "—"), W - 60, 22, true, true); y += 36;
+  if (t.noText) { text("DO NOT TEXT · CALL ONLY", 60, 22, true); y += 36; }
   wrap("Brand & model: " + (t.item || "—"), 22); y += 4; rule();
   text("CUSTOMER STATES", 60, 18, true); y += 30; wrap(t.notes || "—", 24, true); y += 4; rule();
   if (t.type === "Vacuum repair") {
@@ -799,9 +883,11 @@ function printInvoice(t) {
 function sendInvoice(t) {
   // the share sheet can't pick the person, so copy their number ready to paste
   try { navigator.clipboard.writeText(t.phone).catch(() => {}); } catch (e) {}
-  const file = invoicePdf(t);
+  const bytes = atob(invoiceImage(t, "image/jpeg").split(",")[1]), buf = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) buf[i] = bytes.charCodeAt(i);
+  const file = new File([buf], "NorthShore-invoice-" + t.num + ".jpg", { type: "image/jpeg" });
   if (sharePdf(file)) return;
-  const a = document.createElement("a"); // no share sheet here: save the PDF so it can be attached
+  const a = document.createElement("a"); // no share sheet here: save the picture so it can be attached
   a.href = URL.createObjectURL(file); a.download = file.name; a.click();
 }
 
@@ -832,7 +918,7 @@ function openSheet(n) {
     '<div class="paper">' +
     '<div class="head"><div><div class="shop">NorthShore Vacuum</div><a class="shopTel" href="tel:7134513247">(713) 451-3247</a></div><span>Ticket #' + t.num + "</span></div>" +
     '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
-    '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b></div><div><span>Phone</span><b>" +
+    '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b>" + (t.noText ? '<div class="noText">DO NOT TEXT · CALL ONLY</div>' : "") + "</div><div><span>Phone</span><b>" +
       (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
     '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>" +
     '<div class="line cs"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
@@ -842,7 +928,7 @@ function openSheet(n) {
     '<div class="acts">' +
     (repair || t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
     (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
-    (phoneKey(t.phone) ? '<button id="sendBtn">Send invoice PDF to customer</button>' : "") +
+    (phoneKey(t.phone) && !t.noText ? '<button id="sendBtn">Send invoice picture to customer</button>' : "") +
     '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
@@ -940,7 +1026,7 @@ $("saveSet").onclick = () => {
   $("setMsg").textContent = "Saved.";
 };
 
-drawTypes(); resetForm(); render();
+drawTypes(); resetForm(); render(); renderDeleted();
 
 // ---- don't get stuck on an old copy: ask for the newest file on every open
 async function checkUpdate() {
