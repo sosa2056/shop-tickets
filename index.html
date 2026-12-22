@@ -157,7 +157,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.17.0</div>
+    <div class="ver">v1.18.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -246,6 +246,15 @@
   <details>
     <summary>Deleted invoices<span id="delCount"></span></summary>
     <div id="delList"></div>
+  </details>
+  <details>
+    <summary>Reset app</summary>
+    <div class="card">
+      <div class="small">Erases every ticket, invoice, customer and star on this device, and starts again at #1001. Your default prices stay. This can't be undone.</div>
+      <label>Type RESET to confirm</label><input id="resetWord" autocomplete="off" autocorrect="off" autocapitalize="characters">
+      <button id="resetApp" style="background:#8b1e1e;color:#fff">Erase everything</button>
+      <div class="small" id="resetMsg"></div>
+    </div>
   </details>
   </div>
 </div>
@@ -1094,6 +1103,16 @@ $("saveSet").onclick = () => {
     prices: $("setPrices").value.split(",").map(r2).filter(n => n > 0) };
   store("st_settings", settings); resetForm();
   $("setMsg").textContent = "Saved.";
+};
+
+// ---- reset: erase tickets, customers and stars, back to #1001 (prices stay)
+$("resetApp").onclick = () => {
+  if ($("resetWord").value.trim().toUpperCase() !== "RESET") { $("resetMsg").textContent = "Type RESET in the box first."; return; }
+  tickets = []; deleted = []; customers = {}; nextNum = 1001; readyPdf = null;
+  store("st_tickets", tickets); store("st_deleted", deleted); store("st_customers", customers); store("st_next", nextNum);
+  $("resetWord").value = ""; $("resetWord").blur(); $("search").value = ""; $("allPdf").textContent = "Download PDF (all invoices)"; $("pdfMsg").textContent = "";
+  showTextBtn(null); resetForm(); render(); renderDeleted();
+  $("resetMsg").textContent = "Done. The next ticket is #1001.";
 };
 
 drawTypes(); resetForm(); render(); renderDeleted();
