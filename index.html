@@ -97,7 +97,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.1.0</div>
+    <div class="ver">v1.2.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -577,6 +577,23 @@ $("saveSet").onclick = () => {
 };
 
 drawTypes(); resetForm(); render();
+
+// ---- don't get stuck on an old copy: ask for the newest file on every open
+async function checkUpdate() {
+  if (location.protocol === "file:") return;
+  try {
+    const res = await fetch(location.pathname + "?check=" + Date.now(), { cache: "no-store" });
+    if (!res.ok) return;
+    const m = (await res.text()).match(/class="ver">v([\d.]+)</);
+    const mine = document.querySelector(".ver").textContent.slice(1);
+    if (!m || m[1] === mine) return;
+    if (["name", "phone", "item", "notes"].some(id => $(id).value.trim())) return; // don't wipe a ticket being typed
+    if (new URLSearchParams(location.search).get("u") === m[1]) return; // already tried, no loops
+    location.replace(location.pathname + "?u=" + m[1]);
+  } catch (e) {} // offline: keep using this copy
+}
+checkUpdate();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) checkUpdate(); });
 </script>
 </body>
 </html>
