@@ -129,6 +129,7 @@
   #sheet .seniorRow{text-align:right;padding-top:6px}
   #sheet .seniorRow button{width:auto;margin:0;padding:5px 10px;font-size:12px;font-weight:600;background:#fff;color:#777;border:1px solid #ccc;border-radius:12px}
   #sheet .seniorRow button.on{color:#1d5fd0;border-color:#1d5fd0}
+  #sheet .seniorRow button.warn{color:#b00020;border-color:#b00020}
   #sheet .cs{font-size:18px;font-weight:700;color:#000}
   #sheet .cs span{color:#000;font-weight:800;font-size:14px}
   #sheet .item{border-top:1px solid #ddd;padding:10px 0}
@@ -151,7 +152,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.13.0</div>
+    <div class="ver">v1.14.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -724,8 +725,8 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) rend
 $("search").addEventListener("input", render);
 
 // ---- full-screen invoice
-// repair estimates have no paid switch; rentals, purchases and quotes still do
-const payText = t => t.waived ? "Waived" : t.type === "Vacuum repair" ? "" : t.paid ? "Paid" : "Not paid";
+// repair estimates count as paid unless marked not paid; rentals, purchases and quotes still do
+const payText = t => t.waived ? "Waived" : t.type === "Vacuum repair" ? (t.estUnpaid ? "Not paid" : "") : t.paid ? "Paid" : "Not paid";
 const payNote = t => payText(t) ? " · " + payText(t) : "";
 $("list").addEventListener("click", e => {
   if (e.target.closest("button, a")) return;
@@ -754,7 +755,7 @@ function sync(t) {
 // repair price (before tax) minus the estimate already paid, then tax on what's left
 function bill(t) {
   const fee = t.fee != null ? t.fee : (t.est || 0);
-  const credit = t.waived ? 0 : fee; // the estimate is always settled by the time of the invoice
+  const credit = t.waived || t.estUnpaid ? 0 : fee; // counted as paid unless marked not paid
   const off = t.senior ? r2((t.price || 0) * 0.05 + 1e-9) : 0; // senior discount, 5% of the repair price
   const sub = r2(Math.max(0, (t.price || 0) - off - credit));
   const rate = t.taxRate != null ? t.taxRate : settings.tax;
@@ -765,6 +766,8 @@ function bill(t) {
 // the money rows, shared by the screen, the printout and the text
 function moneyRows(t) {
   const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + payNote(t)]];
+  // once there's a repair price, an unpaid estimate is part of it, not an extra charge
+  if (t.type === "Vacuum repair" && t.price && t.estUnpaid && !t.waived) rows[0] = ["Estimate fee", "Not paid · included below"];
   if (t.type === "Vacuum repair" && t.price) {
     rows.push(["Repair price", money(t.price)]);
     if (b.off) rows.push(["Senior discount (5%)", "−" + money(b.off)]);
@@ -923,7 +926,9 @@ function openSheet(n) {
     '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>" +
     '<div class="line cs"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
     (repair ? lines.map(itemHtml).join("") +
-      '<div class="seniorRow"><button id="seniorBtn" class="' + (t.senior ? "on" : "") + '">' + (t.senior ? "✓ Senior 5%" : "+ Senior 5%") + "</button></div>" : "") +
+      '<div class="seniorRow"><button id="seniorBtn" class="' + (t.senior ? "on" : "") + '">' + (t.senior ? "✓ Senior 5%" : "+ Senior 5%") + "</button>" +
+      (t.waived ? "" : ' <button id="unpaidBtn" class="' + (t.estUnpaid ? "warn" : "on") + '">' + (t.estUnpaid ? "Deposit not paid" : "✓ Deposit paid") + "</button>") +
+      "</div>" : "") +
     '<div class="line"><table>' + rowsHtml(t) + "</table></div></div>" +
     '<div class="acts">' +
     (repair || t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
@@ -944,6 +949,7 @@ function openSheet(n) {
   $("printBtn").onclick = () => printInvoice(t);
   if ($("sendBtn")) $("sendBtn").onclick = () => sendInvoice(t);
   if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; sync(t); again(); };
+  if ($("unpaidBtn")) $("unpaidBtn").onclick = () => { t.estUnpaid = !t.estUnpaid; t.repairPaid = false; sync(t); again(); };
   if ($("seniorBtn")) $("seniorBtn").onclick = () => { t.senior = !t.senior; t.repairPaid = false; sync(t); again(); };
   if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; sync(t); again(); };
 
