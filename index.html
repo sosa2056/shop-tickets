@@ -33,6 +33,7 @@
   .chips button{width:auto;margin:0;padding:10px 14px;font-size:16px;font-weight:600;background:#1b2836;color:#cdd8e4;border:1px solid #2a3a4c;border-radius:22px}
   .chips button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
   .combo{position:relative}
+  #viewNew{padding-bottom:60vh} /* room to scroll a field above the keyboard */
   #states .done{position:sticky;bottom:0;background:#2d6cdf;text-align:center;font-weight:700}
   #suggest,#states{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
   #suggest div,#states div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
@@ -304,6 +305,26 @@ function drawStates() {
 $("notes").addEventListener("focus", drawStates);
 $("notes").addEventListener("input", drawStates);
 $("notes").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("notes")) $("states").style.display = "none"; }, 250));
+
+// ---- keep the box you're typing in near the top, above the keyboard
+function lineUp(el) {
+  if (document.activeElement !== el) return;
+  const wrap = el.closest(".combo") || el;
+  const label = el.closest(".fee") || (wrap.previousElementSibling && wrap.previousElementSibling.tagName === "LABEL" ? wrap.previousElementSibling : wrap);
+  window.scrollTo({ top: label.getBoundingClientRect().top + window.scrollY - 10, behavior: "smooth" });
+  // shrink the dropdown so it fits between the box and the keyboard
+  setTimeout(() => {
+    const drop = wrap.querySelector("#suggest, #states");
+    if (!drop) return;
+    const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+    drop.style.maxHeight = Math.max(150, Math.min(300, h - el.getBoundingClientRect().bottom - 12)) + "px";
+  }, 400);
+}
+["name", "phone", "item", "notes", "fee"].forEach(id => $(id).addEventListener("focus", () => setTimeout(() => lineUp($(id)), 300)));
+if (window.visualViewport) window.visualViewport.addEventListener("resize", () => {
+  const el = document.activeElement;
+  if (el && ["name", "phone", "item", "notes", "fee"].includes(el.id)) lineUp(el); // keyboard just opened
+});
 
 // ---- money
 function calc() {
