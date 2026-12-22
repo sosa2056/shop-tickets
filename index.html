@@ -35,7 +35,7 @@
   .combo{position:relative}
   #viewNew{padding-bottom:60vh} /* room to scroll a field above the keyboard */
   #states .done{position:sticky;bottom:0;background:#2d6cdf;text-align:center;font-weight:700}
-  #suggest,#states{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  #suggest,#states{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;touch-action:pan-y;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
   #suggest div,#states div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
   #suggest div:last-child,#states div:last-child{border-bottom:0}
   #suggest div:active,#states div:active{background:#2d6cdf}
@@ -249,9 +249,9 @@ function drawSuggest() {
     const i = q ? s.toLowerCase().indexOf(q) : -1;
     d.innerHTML = i >= 0 ? esc(s.slice(0, i)) + "<b>" + esc(s.slice(i, i + q.length)) + "</b>" + esc(s.slice(i + q.length)) : esc(s);
     if (BRANDS[s]) d.innerHTML += ' <span class="more">› models</span>';
-    d.addEventListener("pointerdown", e => {
-      e.preventDefault(); // keep the keyboard / focus
-      if (BRANDS[s]) { $("item").value = s + " "; drawSuggest(); }   // brand: show its models next
+    d.addEventListener("mousedown", e => e.preventDefault()); // keep the keyboard up
+    d.addEventListener("click", () => { // click = a real tap, not a scroll
+      if (BRANDS[s]) { $("item").value = s + " "; drawSuggest(); box.scrollTop = 0; }   // brand: show its models next
       else { $("item").value = s; box.style.display = "none"; $("item").blur(); }
     });
     box.appendChild(d);
