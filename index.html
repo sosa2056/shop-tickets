@@ -87,6 +87,27 @@
   #sheet .money b{font-size:28px;font-weight:700}
   #sheet .stamp{text-align:center;font-weight:700;font-size:20px;padding:10px;border-radius:10px;border:2px solid}
   #sheet .acts{max-width:600px;margin:auto}
+  #sheet .paper{padding:16px}
+  #sheet .head{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;font-weight:700;border-bottom:2px solid #111;padding-bottom:6px}
+  #sheet .two{display:flex;justify-content:space-between;gap:10px}
+  #sheet .two>div:last-child{text-align:right}
+  #sheet .states{font-size:14px;color:#444}
+  #sheet table{width:100%;border-collapse:collapse;font-size:16px}
+  #sheet td{padding:4px 0}#sheet td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+  #sheet tr.due td{font-size:22px;font-weight:700;border-top:2px solid #111;padding-top:8px}
+  #sheet h3{max-width:600px;margin:18px auto 8px;font-size:13px;color:#8fa3b8;text-transform:uppercase;letter-spacing:.5px}
+  #sheet .pick{max-width:600px;margin:auto;display:flex;flex-wrap:wrap;gap:8px}
+  #sheet .pick button{width:auto;margin:0;padding:12px 16px;font-size:16px;background:#1b2836;border:1px solid #2a3a4c;border-radius:22px}
+  #sheet .pick button.on{background:#2d6cdf;border-color:#2d6cdf}
+  #sheet .custom{max-width:600px;margin:8px auto 0;display:flex;gap:8px}
+  #sheet .custom button{width:auto;margin:0;padding:0 22px}
+  @media print{
+    body{background:#fff;padding:0}
+    body>*:not(#sheet){display:none!important}
+    #sheet{position:static;background:#fff;padding:0;overflow:visible}
+    #sheet>*:not(.paper){display:none!important}
+    #sheet .paper{max-width:420px;border:1px solid #999}
+  }
   details{margin-top:22px}
   summary{color:#8fa3b8;padding:8px 0}
   .row{display:flex;gap:10px}.row>div{flex:1}
@@ -97,7 +118,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.2.0</div>
+    <div class="ver">v1.3.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -164,6 +185,7 @@
         <div><label>Repair estimate fee</label><input id="setEst" type="number" inputmode="decimal" step="0.01"></div>
         <div><label>Sales tax %</label><input id="setTax" type="number" inputmode="decimal" step="0.01"></div>
       </div>
+      <label>Quick repair prices (before tax)</label><input id="setPrices" inputmode="text">
       <button id="saveSet">Save defaults</button>
       <div class="small" id="setMsg"></div>
     </div>
@@ -509,7 +531,7 @@ function render() {
   $("list").innerHTML = shown.map(t =>
     '<div class="card" data-num="' + t.num + '">' +
       '<div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + '</span><span class="badge ' + t.status + '">' + t.status + "</span></div>" +
-      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + " · " + payText(t) + "</div>" +
+      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + " · " + payText(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "") + "</div>" +
       '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
       (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
       '<div class="btns">' +
@@ -532,34 +554,80 @@ $("list").addEventListener("click", e => {
   const c = e.target.closest(".card");
   if (c) openSheet(+c.dataset.num);
 });
+const WORK = ["Unclogging", "Cleaning", "New belt", "New belt set", "Wash filters", "New filters", "New fan", "New motor"];
+const QUICK_PRICES = [38.50, 40.50, 58.50, 60.50, 89.50];
+const prices = () => settings.prices && settings.prices.length ? settings.prices : QUICK_PRICES;
+
+// repair price (before tax) minus the estimate already paid, then tax on what's left
+function bill(t) {
+  const fee = t.fee != null ? t.fee : (t.est || 0);
+  const credit = t.paid && !t.waived ? fee : 0;
+  const sub = r2(Math.max(0, (t.price || 0) - credit));
+  const rate = t.taxRate != null ? t.taxRate : settings.tax;
+  const tax = r2(sub * rate / 100 + 1e-9);
+  return { fee: fee, credit: credit, sub: sub, rate: rate, tax: tax, due: r2(sub + tax) };
+}
+function saveSheet(n) {
+  const y = $("sheet").scrollTop;
+  store("st_tickets", tickets); openSheet(n); $("sheet").scrollTop = y;
+}
+
 function openSheet(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
-  const fee = t.fee != null ? t.fee : t.est;
+  const repair = t.type === "Vacuum repair", b = bill(t), work = t.work || [];
   const line = (k, v) => '<div class="line"><span>' + k + "</span><b>" + (v || "—") + "</b></div>";
-  const color = t.waived ? "#555" : t.paid ? "#1f8a3a" : "#b45309";
+  const row = (k, v, cls) => '<tr class="' + (cls || "") + '"><td>' + k + "</td><td>" + v + "</td></tr>";
+  let cost = row(esc(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + " · " + payText(t));
+  if (repair && t.price) {
+    cost += row("Repair price", money(t.price));
+    if (b.credit) cost += row("Less estimate already paid", "−" + money(b.credit));
+    cost += row("Subtotal", money(b.sub)) + row("Tax (" + b.rate + "%)", money(b.tax)) +
+            row(t.repairPaid ? "PAID IN FULL" : "Due at pickup", money(b.due), "due");
+  }
   $("sheet").innerHTML =
-    '<div class="paper"><h2>NorthShore Vacuum</h2>' +
-    '<div class="muted">Ticket #' + t.num + " · " + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div><br>" +
-    line("Name", esc(t.name)) +
-    line("Phone", t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "") +
+    '<div class="paper">' +
+    '<div class="head"><span>NorthShore Vacuum · (713) 451-3247</span><span>Ticket #' + t.num + "</span></div>" +
+    '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
+    '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b></div><div><span>Phone</span><b>" +
+      (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
     line("Brand & model", esc(t.item)) +
-    line("Customer states", esc(t.notes)) +
-    '<div class="line money"><div><span>' + esc(t.feeLabel || "Estimate fee") + "</span><b>" + money(fee) + "</b></div>" +
-    "<div><span>Total with tax</span><b>" + money(ticketTotal(t)) + "</b></div></div>" +
-    '<div class="stamp" style="color:' + color + '">' + payText(t).toUpperCase() + "</div></div>" +
+    '<div class="line"><table>' + cost + "</table></div>" +
+    '<div class="line states"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
+    (repair ? line("Work done", esc(work.join(", "))) : "") +
+    "</div>" +
+    (repair ?
+      '<h3>Work done</h3><div class="pick" id="workPick">' +
+        WORK.map(w => '<button data-w="' + w + '" class="' + (work.includes(w) ? "on" : "") + '">' + w + "</button>").join("") + "</div>" +
+      '<h3>Repair price (before tax)</h3><div class="pick" id="pricePick">' +
+        prices().map(v => '<button data-p="' + v + '" class="' + (t.price === v ? "on" : "") + '">' + money(v) + "</button>").join("") + "</div>" +
+      '<div class="custom"><input id="customPrice" type="number" inputmode="decimal" step="0.01" placeholder="Custom price" value="' +
+        (t.price && !prices().includes(t.price) ? t.price.toFixed(2) : "") + '"><button id="setCustom">Set</button></div>' : "") +
     '<div class="acts">' +
-    (t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark as not paid" : "Mark as paid") + "</button>") +
+    (t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark estimate not paid" : "Mark estimate paid") + "</button>") +
+    (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
+    '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
   $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
-  if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; store("st_tickets", tickets); openSheet(n); };
+  $("printBtn").onclick = () => window.print();
+  if ($("paidBtn")) $("paidBtn").onclick = () => { t.paid = !t.paid; saveSheet(n); };
+  if ($("fullBtn")) $("fullBtn").onclick = () => { t.repairPaid = !t.repairPaid; saveSheet(n); };
+  if (!repair) return;
+  const setPrice = v => { t.price = v > 0 ? v : 0; t.taxRate = settings.tax; t.repairPaid = false; saveSheet(n); };
+  $("workPick").onclick = e => {
+    const w = e.target.dataset.w; if (!w) return;
+    t.work = work.includes(w) ? work.filter(x => x !== w) : work.concat(w);
+    saveSheet(n);
+  };
+  $("pricePick").onclick = e => { const v = e.target.dataset.p; if (v) setPrice(t.price === +v ? 0 : +v); };
+  $("setCustom").onclick = () => setPrice(r2($("customPrice").value));
 }
 
 // ---- backup
 $("csv").onclick = () => {
-  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "status"];
+  const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "work", "price", "due", "repairPaid", "status"];
   const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => {
-    const v = c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
+    const v = c === "due" ? (t.price ? bill(t).due : "") : c === "work" ? (t.work || []).join("; ") : c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
     return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
   }).join(",")));
   const a = document.createElement("a");
@@ -569,9 +637,10 @@ $("csv").onclick = () => {
 };
 
 // ---- defaults
-$("setEst").value = settings.est; $("setTax").value = settings.tax;
+$("setEst").value = settings.est; $("setTax").value = settings.tax; $("setPrices").value = prices().map(n => n.toFixed(2)).join(", ");
 $("saveSet").onclick = () => {
-  settings = { est: r2($("setEst").value), tax: Number($("setTax").value) || 0 };
+  settings = { est: r2($("setEst").value), tax: Number($("setTax").value) || 0,
+    prices: $("setPrices").value.split(",").map(r2).filter(n => n > 0) };
   store("st_settings", settings); resetForm();
   $("setMsg").textContent = "Saved.";
 };
