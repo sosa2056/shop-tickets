@@ -33,11 +33,12 @@
   .chips button{width:auto;margin:0;padding:10px 14px;font-size:16px;font-weight:600;background:#1b2836;color:#cdd8e4;border:1px solid #2a3a4c;border-radius:22px}
   .chips button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
   .combo{position:relative}
-  #suggest{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
-  #suggest div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
-  #suggest div:last-child{border-bottom:0}
-  #suggest div:active{background:#2d6cdf}
-  #suggest b{color:#ffc94d;font-weight:700}
+  #states .done{position:sticky;bottom:0;background:#2d6cdf;text-align:center;font-weight:700}
+  #suggest,#states{display:none;position:absolute;left:0;right:0;top:100%;margin-top:4px;max-height:300px;overflow-y:auto;background:#1b2836;border:1px solid #2a3a4c;border-radius:14px;z-index:10;box-shadow:0 10px 30px rgba(0,0,0,.5)}
+  #suggest div,#states div{padding:14px 16px;font-size:18px;border-bottom:1px solid #243446;cursor:pointer}
+  #suggest div:last-child,#states div:last-child{border-bottom:0}
+  #suggest div:active,#states div:active{background:#2d6cdf}
+  #suggest b,#states b{color:#ffc94d;font-weight:700}
   #suggest .more{color:#8fa3b8;font-size:14px}
   .fees{background:#16212d;border-radius:14px;padding:14px;margin-top:6px}
   .fee{display:flex;justify-content:space-between;align-items:center;padding:6px 0;font-size:18px}
@@ -99,8 +100,11 @@
     <div id="suggest"></div>
   </div>
 
-  <label>Problem</label>
-  <textarea id="notes" rows="3" placeholder="What's wrong with it?"></textarea>
+  <label>Customer states</label>
+  <div class="combo">
+    <textarea id="notes" rows="3" placeholder="Tap to pick, or type what the customer says"></textarea>
+    <div id="states"></div>
+  </div>
 
   <label id="costLabel">Estimate cost</label>
   <div class="fees">
@@ -257,6 +261,50 @@ $("item").addEventListener("focus", drawSuggest);
 $("item").addEventListener("input", drawSuggest);
 $("item").addEventListener("blur", () => setTimeout(() => $("suggest").style.display = "none", 150));
 
+// ---- "Customer states" dropdown: tap to add one or more, or type your own
+const STATES = [
+  "Not turning on", "Shuts off while running", "Turns on and off", "Not vacuuming", "Low suction", "Not picking up pet hair",
+  "Brush roll not spinning", "Broken belt", "Burning smell", "Bad odor", "Smoke coming out", "Sparking",
+  "Loud or strange noise", "Vibrating or shaking", "Overheating", "Clogged", "Blowing out dust",
+  "Self-propel / drive not working", "Hard to push", "Height adjustment not working", "Headlight not working",
+  "Damaged power cord", "Cord rewind not working", "Battery not charging", "Battery dies fast",
+  "Broken handle", "Broken wheel", "Broken hose", "Broken attachment or tool", "Broken latch or clip", "Cracked or broken housing",
+  "Missing parts", "Not spraying water or solution", "Not recovering water", "Leaking water",
+  "Needs bag or filter", "Needs tune-up / cleaning"
+];
+const stateParts = () => $("notes").value.split(",").map(x => x.trim()).filter(Boolean);
+function drawStates() {
+  const box = $("states"), parts = $("notes").value.split(",");
+  const q = parts[parts.length - 1].trim().toLowerCase();
+  const typing = q && !STATES.some(x => x.toLowerCase() === q);
+  const have = stateParts().map(x => x.toLowerCase());
+  const list = STATES.filter(x => !have.includes(x.toLowerCase()) && (!typing || x.toLowerCase().includes(q)));
+  if (!list.length) { box.style.display = "none"; return; }
+  box.innerHTML = "";
+  const row = (html, cls, tap) => {
+    const d = document.createElement("div"); d.innerHTML = html; d.className = cls;
+    let y = 0; // only count a tap, not a scroll
+    d.addEventListener("pointerdown", e => y = e.clientY);
+    d.addEventListener("mousedown", e => e.preventDefault()); // keep the box open
+    d.addEventListener("click", e => { if (Math.abs(e.clientY - y) < 10) tap(); });
+    box.appendChild(d);
+  };
+  list.forEach(x => {
+    const i = typing ? x.toLowerCase().indexOf(q) : -1;
+    row(i >= 0 ? esc(x.slice(0, i)) + "<b>" + esc(x.slice(i, i + q.length)) + "</b>" + esc(x.slice(i + q.length)) : esc(x), "", () => {
+      const keep = $("notes").value.split(",");
+      if (typing) keep.pop();
+      $("notes").value = keep.map(v => v.trim()).filter(Boolean).concat(x).join(", ") + ", ";
+      $("notes").focus(); drawStates();
+    });
+  });
+  row("Done", "done", () => { box.style.display = "none"; $("notes").blur(); });
+  box.style.display = "block";
+}
+$("notes").addEventListener("focus", drawStates);
+$("notes").addEventListener("input", drawStates);
+$("notes").addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== $("notes")) $("states").style.display = "none"; }, 250));
+
 // ---- money
 function calc() {
   const fee = r2($("fee").value), tax = r2(fee * settings.tax / 100);
@@ -271,7 +319,7 @@ function resetForm() {
   $("today").textContent = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
   $("ticketNo").textContent = "#" + nextNum;
   ["name", "phone", "item", "notes"].forEach(i => $(i).value = "");
-  $("suggest").style.display = "none";
+  $("suggest").style.display = "none"; $("states").style.display = "none";
   applyType(); updateLoy();
 }
 
@@ -308,7 +356,7 @@ $("save").onclick = () => {
   const m = calc();
   const t = {
     num: nextNum++, date: new Date().toISOString(), type: curType.name,
-    name: name, phone: phone, item: $("item").value.trim(), notes: $("notes").value.trim(),
+    name: name, phone: phone, item: $("item").value.trim(), notes: stateParts().join(", "),
     fee: m.fee, tax: m.tax, total: m.total, feeLabel: curType.fee, status: "Open"
   };
   tickets.unshift(t);
