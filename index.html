@@ -108,6 +108,11 @@
     body>#printImg{display:block!important;width:100%}
   }
   #sheet{padding-bottom:60vh}
+  #sheet .shop{font-size:20px;font-weight:800}
+  #sheet .shopTel{display:block;font-size:15px;font-weight:700;color:#111;text-decoration:none;white-space:nowrap}
+  #sheet .seniorRow{text-align:right;padding-top:6px}
+  #sheet .seniorRow button{width:auto;margin:0;padding:5px 10px;font-size:12px;font-weight:600;background:#fff;color:#777;border:1px solid #ccc;border-radius:12px}
+  #sheet .seniorRow button.on{color:#1d5fd0;border-color:#1d5fd0}
   #sheet .cs{font-size:18px;font-weight:700;color:#000}
   #sheet .cs span{color:#000;font-weight:800;font-size:14px}
   #sheet .item{border-top:1px solid #ddd;padding:10px 0}
@@ -130,7 +135,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.4.0</div>
+    <div class="ver">v1.5.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -509,16 +514,16 @@ function smsBody(t) {
   const first = (t.name || "").split(" ")[0];
   const c = customers[phoneKey(t.phone)];
   const fee = t.fee != null ? t.fee : t.est;
-  let s = "Hi" + (first ? " " + first : "") + ", thanks for choosing NorthShore Vacuum! " +
-    "Your " + (t.type || "repair").toLowerCase() + " ticket is #" + t.num + (t.item ? " (" + t.item + ")" : "") + ". ";
-  if (fee) s += (t.feeLabel || "Estimate fee") + ": " + money(fee) + " + tax = " + money(ticketTotal(t)) + ". ";
-  if ((t.type || "Vacuum repair") === "Vacuum repair") s += "We'll call you in 1 to 2 business days.";
-  if (c) {
-    s += c.stars >= STARS_FOR_FREE
-      ? " You've earned a FREE cleaning!"
-      : " You have " + c.stars + " of " + STARS_FOR_FREE + " stars toward a free cleaning.";
-  }
-  return s.trim();
+  const out = ["Hi" + (first ? " " + first : "") + ",", "Thanks for choosing NorthShore Vacuum!", "",
+    "Ticket #" + t.num, t.type || "Vacuum repair"];
+  if (t.item) out.push(t.item);
+  if (fee) out.push("", (t.feeLabel || "Estimate fee") + ": " + money(fee) + " + tax = " + money(ticketTotal(t)));
+  if ((t.type || "Vacuum repair") === "Vacuum repair") out.push("", "We'll call you in 1 to 2 business days.");
+  if (c) out.push("", c.stars >= STARS_FOR_FREE
+    ? "⭐ You've earned a FREE cleaning!"
+    : "⭐ " + c.stars + " of " + STARS_FOR_FREE + " stars toward a free cleaning.");
+  out.push("", "NorthShore Vacuum", "(713) 451-3247");
+  return out.join("\n");
 }
 function smsLink(t) {
   const num = String(t.phone || "").replace(/[^\d+]/g, "");
@@ -545,7 +550,7 @@ function render() {
   $("list").innerHTML = shown.map(t =>
     '<div class="card" data-num="' + t.num + '">' +
       '<div class="top"><span>#' + t.num + " " + (esc(t.name) || "(no name)") + '</span><span class="badge ' + t.status + '">' + t.status + "</span></div>" +
-      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + " · " + payText(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "") + "</div>" +
+      '<div class="small">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + " · " + money(ticketTotal(t)) + payNote(t) + (t.price ? (t.repairPaid ? " · Balance paid" : " · Due " + money(bill(t).due)) : "") + "</div>" +
       '<div class="small">' + (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a> " : "") + esc(t.item) + "</div>" +
       (t.notes ? '<div class="small">' + esc(t.notes) + "</div>" : "") +
       '<div class="btns">' +
@@ -562,14 +567,18 @@ function del(n) { if (confirm("Delete ticket #" + n + "?")) { tickets = tickets.
 $("search").addEventListener("input", render);
 
 // ---- full-screen invoice
-const payText = t => t.waived ? "Waived" : t.paid ? "Paid" : "Not paid";
+// repair estimates have no paid switch; rentals, purchases and quotes still do
+const payText = t => t.waived ? "Waived" : t.type === "Vacuum repair" ? "" : t.paid ? "Paid" : "Not paid";
+const payNote = t => payText(t) ? " · " + payText(t) : "";
 $("list").addEventListener("click", e => {
   if (e.target.closest("button, a")) return;
   const c = e.target.closest(".card");
   if (c) openSheet(+c.dataset.num);
 });
 const WORK = ["Unclogging", "Cleaning", "New belt", "New belt set", "Wash filters", "New filters", "New fan", "New motor"];
-const QUICK_PRICES = [30.50, 38.50, 40.50, 58.50, 60.50, 89.50];
+const QUICK_PRICES = [38.50, 48.50, 58.50, 68.50, 88.50, 98.50];
+// drop a price list saved before v1.5, so the new prices show up
+if (settings.prices && settings.pv !== 2) { delete settings.prices; store("st_settings", settings); }
 const prices = () => settings.prices && settings.prices.length ? settings.prices : QUICK_PRICES;
 
 // up to 3 lines: the main one, plus two optional
@@ -588,7 +597,7 @@ function sync(t) {
 // repair price (before tax) minus the estimate already paid, then tax on what's left
 function bill(t) {
   const fee = t.fee != null ? t.fee : (t.est || 0);
-  const credit = t.paid && !t.waived ? fee : 0;
+  const credit = t.waived ? 0 : fee; // the estimate is always settled by the time of the invoice
   const off = t.senior ? r2((t.price || 0) * 0.05 + 1e-9) : 0; // senior discount, 5% of the repair price
   const sub = r2(Math.max(0, (t.price || 0) - off - credit));
   const rate = t.taxRate != null ? t.taxRate : settings.tax;
@@ -598,7 +607,7 @@ function bill(t) {
 
 // the money rows, shared by the screen, the printout and the text
 function moneyRows(t) {
-  const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + " · " + payText(t)]];
+  const b = bill(t), rows = [[(t.feeLabel || "Estimate fee") + " (with tax)", money(ticketTotal(t)) + payNote(t)]];
   if (t.type === "Vacuum repair" && t.price) {
     rows.push(["Repair price", money(t.price)]);
     if (b.off) rows.push(["Senior discount (5%)", "−" + money(b.off)]);
@@ -628,7 +637,8 @@ function invoiceImage(t) {
     g.fillText(row, 60, y); y += size + 8;
   };
   const rule = h => { g.fillRect(60, y, W - 120, h || 1); y += 34; };
-  text("NorthShore Vacuum · (713) 451-3247", 60, 24, true); text("Ticket #" + t.num, W - 60, 24, true, true); y += 30;
+  text("NorthShore Vacuum", 60, 28, true); text("Ticket #" + t.num, W - 60, 24, true, true); y += 30;
+  text("(713) 451-3247", 60, 22, true); y += 30;
   text(new Date(t.date).toLocaleDateString() + " · " + t.type, 60, 18); y += 16; rule(3);
   text("Name: " + (t.name || "—"), 60, 22, true); text("Phone: " + (t.phone || "—"), W - 60, 22, true, true); y += 36;
   wrap("Brand & model: " + (t.item || "—"), 22); y += 4; rule();
@@ -670,12 +680,39 @@ function printInvoice(t) {
 }
 
 function estimateText(t) {
-  const first = (t.name || "").split(" ")[0];
-  let s = "Hi" + (first ? " " + first : "") + ", this is NorthShore Vacuum. Ticket #" + t.num + (t.item ? " (" + t.item + ")" : "") + ".\n";
-  if (t.work && t.work.length) s += "Work: " + t.work.join(", ") + "\n";
-  moneyRows(t).forEach(r => s += r[0] + ": " + r[1] + "\n");
-  return s.trim();
+  const first = (t.name || "").split(" ")[0], repair = t.type === "Vacuum repair";
+  const out = ["Hi" + (first ? " " + first : "") + ",", "Here is your estimate from NorthShore Vacuum.", "",
+    "Ticket #" + t.num];
+  if (t.item) out.push(t.item);
+  const done = repair ? itemLines(t).filter(l => l.work || l.price) : [];
+  if (done.length) {
+    out.push("", "WORK DONE");
+    done.forEach(l => out.push("• " + (l.work || "Repair") + (l.price ? ": " + money(l.price) : "")));
+  }
+  out.push("");
+  if (repair && t.price) {
+    const c = bill(t);
+    out.push("Repair: " + money(t.price));
+    if (c.off) out.push("Senior discount: −" + money(c.off));
+    if (c.credit) out.push("Estimate fee paid: −" + money(c.credit));
+    out.push("Tax (" + c.rate + "%): " + money(c.tax), "", (t.repairPaid ? "TOTAL (PAID): " : "TOTAL DUE: ") + money(c.due));
+  } else {
+    out.push((t.feeLabel || "Estimate fee") + ": " + (t.waived ? "Waived" : money(ticketTotal(t)) + " (with tax)"));
+  }
+  out.push("", "Questions? Call us:", "(713) 451-3247");
+  return out.join("\n");
 }
+
+// put the line you tapped in the middle of what you can see (above the keyboard)
+function center(el) {
+  const vv = window.visualViewport, top = vv ? vv.offsetTop : 0, h = vv ? vv.height : window.innerHeight;
+  const r = el.getBoundingClientRect();
+  $("sheet").scrollBy({ top: r.top - top - Math.max(8, (h - r.height) / 2), behavior: "smooth" });
+}
+if (window.visualViewport) window.visualViewport.addEventListener("resize", () => {
+  const el = document.activeElement && document.activeElement.closest("#sheet .item");
+  if (el) center(el); // keyboard just opened
+});
 
 function openSheet(n) {
   const t = tickets.find(x => x.num === n); if (!t) return;
@@ -691,22 +728,28 @@ function openSheet(n) {
     "</div></div>";
   $("sheet").innerHTML =
     '<div class="paper">' +
-    '<div class="head"><span>NorthShore Vacuum · (713) 451-3247</span><span>Ticket #' + t.num + "</span></div>" +
+    '<div class="head"><div><div class="shop">NorthShore Vacuum</div><a class="shopTel" href="tel:7134513247">(713) 451-3247</a></div><span>Ticket #' + t.num + "</span></div>" +
     '<div class="muted">' + new Date(t.date).toLocaleDateString() + " · " + esc(t.type) + "</div>" +
     '<div class="line two"><div><span>Name</span><b>' + (esc(t.name) || "—") + "</b></div><div><span>Phone</span><b>" +
       (t.phone ? '<a href="tel:' + esc(t.phone) + '">' + esc(t.phone) + "</a>" : "—") + "</b></div></div>" +
     '<div class="line"><span>Brand & model</span><b>' + (esc(t.item) || "—") + "</b></div>" +
     '<div class="line cs"><span>Customer states</span>' + (esc(t.notes) || "—") + "</div>" +
     (repair ? lines.map(itemHtml).join("") +
-      '<button id="seniorBtn" class="' + (t.senior ? "" : "alt") + '">' + (t.senior ? "✓ Senior discount 5% (tap to remove)" : "Add senior discount 5%") + "</button>" : "") +
+      '<div class="seniorRow"><button id="seniorBtn" class="' + (t.senior ? "on" : "") + '">' + (t.senior ? "✓ Senior 5%" : "+ Senior 5%") + "</button></div>" : "") +
     '<div class="line"><table>' + rowsHtml(t) + "</table></div></div>" +
     '<div class="acts">' +
-    (t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark estimate not paid" : "Mark estimate paid") + "</button>") +
+    (repair || t.waived ? "" : '<button id="paidBtn">' + (t.paid ? "Mark balance not paid" : "Mark balance paid") + "</button>") +
     (repair && t.price ? '<button id="fullBtn">' + (t.repairPaid ? "Mark balance not paid" : "Mark balance paid") + "</button>" : "") +
     (phoneKey(t.phone) ? '<button id="sendBtn">Send estimate to customer</button>' : "") +
     '<button class="alt" id="printBtn">Print invoice</button>' +
     '<button class="alt" id="closeSheet">Close</button></div>';
   $("sheet").style.display = "block";
+
+  // the next line only shows once the ones above it are filled in
+  const filled = l => !!(l.work.trim() || l.price);
+  const reveal = () => $("sheet").querySelectorAll(".item").forEach((el, i) =>
+    el.style.display = filled(lines[i]) || lines.slice(0, i).every(filled) ? "" : "none");
+  reveal();
 
   const again = () => { const y = $("sheet").scrollTop; openSheet(n); $("sheet").scrollTop = y; };
   $("closeSheet").onclick = () => { $("sheet").style.display = "none"; render(); };
@@ -722,7 +765,7 @@ function openSheet(n) {
   $("sheet").querySelectorAll(".item").forEach(el => {
     const l = lines[+el.dataset.i], input = el.querySelector(".work"), drop = el.querySelector(".drop"),
           choose = el.querySelector(".choose"), custom = el.querySelector(".custom"), num = custom.querySelector("input");
-    const refresh = () => { sync(t); $("sheet").querySelector("table").innerHTML = rowsHtml(t); };
+    const refresh = () => { sync(t); $("sheet").querySelector("table").innerHTML = rowsHtml(t); reveal(); };
 
     // work dropdown: tap to check off, type to get the closest match
     const draw = () => {
@@ -748,15 +791,15 @@ function openSheet(n) {
       row("Done", "done", () => { drop.style.display = "none"; input.blur(); });
       drop.style.display = "block";
     };
-    input.addEventListener("focus", () => { choose.style.display = "none"; draw(); setTimeout(() => el.scrollIntoView({ block: "start", behavior: "smooth" }), 300); });
+    input.addEventListener("focus", () => { choose.style.display = "none"; draw(); setTimeout(() => center(el), 300); });
     input.addEventListener("input", () => { l.work = input.value; refresh(); draw(); });
     input.addEventListener("blur", () => setTimeout(() => { if (document.activeElement !== input) drop.style.display = "none"; }, 250));
 
     // price: quick picks, or custom with the number keyboard
     const setPrice = v => { l.price = v > 0 ? v : 0; t.taxRate = settings.tax; t.repairPaid = false; sync(t); again(); };
-    el.querySelector(".amt").onclick = () => { drop.style.display = "none"; choose.style.display = choose.style.display === "flex" ? "none" : "flex"; };
+    el.querySelector(".amt").onclick = () => { drop.style.display = "none"; choose.style.display = choose.style.display === "flex" ? "none" : "flex"; center(el); };
     choose.querySelectorAll("[data-p]").forEach(b => b.onclick = () => setPrice(+b.dataset.p));
-    choose.querySelector("[data-c]").onclick = () => { custom.style.display = "flex"; num.focus(); setTimeout(() => el.scrollIntoView({ block: "start", behavior: "smooth" }), 300); };
+    choose.querySelector("[data-c]").onclick = () => { custom.style.display = "flex"; num.focus(); setTimeout(() => center(el), 300); };
     let used = false;
     const commit = () => { if (used || !r2(num.value)) return; used = true; setPrice(r2(num.value)); };
     custom.querySelector(".set").onclick = commit;
@@ -768,7 +811,7 @@ function openSheet(n) {
 $("csv").onclick = () => {
   const cols = ["num", "date", "type", "name", "phone", "item", "notes", "fee", "tax", "total", "waived", "paid", "work", "price", "due", "repairPaid", "senior", "status"];
   const rows = [cols.join(",")].concat(tickets.map(t => cols.map(c => {
-    const v = c === "due" ? (t.price ? bill(t).due : "") : c === "work" ? (t.work || []).join("; ") : c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
+    const v = c === "paid" && t.type === "Vacuum repair" ? !t.waived : c === "due" ? (t.price ? bill(t).due : "") : c === "work" ? (t.work || []).join("; ") : c === "total" ? ticketTotal(t) : c === "fee" && t.fee == null ? t.est : t[c];
     return '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
   }).join(",")));
   const a = document.createElement("a");
@@ -780,7 +823,7 @@ $("csv").onclick = () => {
 // ---- defaults
 $("setEst").value = settings.est; $("setTax").value = settings.tax; $("setPrices").value = prices().map(n => n.toFixed(2)).join(", ");
 $("saveSet").onclick = () => {
-  settings = { est: r2($("setEst").value), tax: Number($("setTax").value) || 0,
+  settings = { pv: 2, est: r2($("setEst").value), tax: Number($("setTax").value) || 0,
     prices: $("setPrices").value.split(",").map(r2).filter(n => n > 0) };
   store("st_settings", settings); resetForm();
   $("setMsg").textContent = "Saved.";
