@@ -27,6 +27,8 @@
   button:active{opacity:.8}
   button.alt{background:#243446}
   .types{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  #changeType{width:auto;margin:6px 0 0;padding:8px 0;background:none;color:#6cc4ff;font-size:15px;font-weight:600}
+  [hidden]{display:none!important}
   .types button{margin:0;padding:14px 8px;font-size:16px;background:#1b2836;color:#cdd8e4;border:1px solid #2a3a4c}
   .types button.on{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
   .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
@@ -136,7 +138,7 @@
 
 <header>
   <div>
-    <div class="ver">v1.6.0</div>
+    <div class="ver">v1.7.0</div>
     <h1>NorthShore Vacuum</h1>
     <div class="date">Tickets</div>
   </div>
@@ -152,8 +154,13 @@
 <div class="view on" id="viewNew">
   <div class="ticketNo"><span>Ticket number</span><b id="ticketNo"></b></div>
 
-  <label>Ticket type</label>
-  <div class="types" id="types"></div>
+  <div id="pick">
+    <label>What kind of ticket?</label>
+    <div class="types" id="types"></div>
+  </div>
+
+  <div id="form" hidden>
+  <button id="changeType" type="button">‹ Change ticket type</button>
 
   <label>Customer name</label>
   <input id="name" placeholder="Name" autocomplete="off" autocapitalize="words">
@@ -186,6 +193,7 @@
   <div class="hint" id="swipeHint">‹ Swipe left to waive fee</div>
 
   <button id="save">Save ticket</button>
+  </div>
   <div id="msg"></div>
   <div id="textBox"></div>
 </div>
@@ -279,7 +287,7 @@ function showTab(which) {
   $("tabList").classList.toggle("on", which === "list");
   if (which === "list") render();
 }
-$("tabNew").onclick = () => showTab("new");
+$("tabNew").onclick = () => { if ($("viewNew").classList.contains("on")) showForm(false); showTab("new"); };
 $("tabList").onclick = () => showTab("list");
 
 // ---- ticket type buttons
@@ -287,11 +295,22 @@ function drawTypes() {
   $("types").innerHTML = "";
   TYPES.forEach(t => {
     const b = document.createElement("button");
-    b.textContent = t.name; b.className = t === curType ? "on" : "";
-    b.onclick = () => { curType = t; drawTypes(); applyType(); };
+    b.textContent = t.name; b.className = t === curType && !$("form").hidden ? "on" : "";
+    b.onclick = () => { curType = t; applyType(); showForm(true); };
     $("types").appendChild(b);
   });
 }
+// the app opens on the ticket type only; the rest appears after a type is tapped.
+// For vacuum repair the type buttons go away too, so the customer only sees what to fill in.
+function showForm(on) {
+  $("form").hidden = !on;
+  $("pick").hidden = on && curType === TYPES[0];
+  $("changeType").hidden = curType !== TYPES[0];
+  drawTypes();
+  if (on) { $("msg").style.display = "none"; $("textBox").style.display = "none"; window.scrollTo(0, 0); }
+}
+$("changeType").onclick = () => showForm(false);
+
 function applyType() {
   setWaived(false);
   $("swipeHint").style.display = curType.useEst ? "block" : "none";
@@ -451,7 +470,8 @@ function resetForm() {
   $("ticketNo").textContent = "#" + nextNum;
   ["name", "phone", "item", "notes"].forEach(i => $(i).value = "");
   $("suggest").style.display = "none"; $("states").style.display = "none";
-  applyType(); updateLoy();
+  applyType(); updateLoy(); showForm(false);
+  window.scrollTo(0, 0);
 }
 
 // ---- loyalty banner
